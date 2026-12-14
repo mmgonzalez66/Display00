@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "display00"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "display00-core",
  "serde",
@@ -608,7 +608,7 @@ dependencies = [
 
 [[package]]
 name = "display00-core"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "libc",
  "minisign-verify",
@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "display00d"
-version = "0.5.3"
+version = "0.5.4"
 dependencies = [
  "display00-core",
  "serde_json",

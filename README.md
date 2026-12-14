@@ -91,14 +91,14 @@ Descarga desde la [última release](https://github.com/marioxdlolhola/Display00/
 
 ```sh
 # Debian / Ubuntu / Mint / Pop!_OS / Kali
-wget https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00_0.5.3_amd64.deb
-sudo apt install ./Display00_0.5.3_amd64.deb
+wget https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00_0.5.4_amd64.deb
+sudo apt install ./Display00_0.5.4_amd64.deb
 
 # Fedora
-sudo dnf install https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00-0.5.3-1.x86_64.rpm
+sudo dnf install https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00-0.5.4-1.x86_64.rpm
 
 # openSUSE
-sudo zypper install --allow-unsigned-rpm https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00-0.5.3-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00-0.5.4-1.x86_64.rpm
 
 # Arch (garantizado, desde el repositorio)
 git clone https://github.com/marioxdlolhola/Display00 && cd Display00/packaging/arch && makepkg -si
@@ -107,11 +107,11 @@ git clone https://github.com/marioxdlolhola/Display00 && cd Display00/packaging/
 nix run github:marioxdlolhola/Display00
 
 # Cualquier distro
-wget https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00_0.5.3_amd64.AppImage
-chmod +x Display00_0.5.3_amd64.AppImage && ./Display00_0.5.3_amd64.AppImage
+wget https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00_0.5.4_amd64.AppImage
+chmod +x Display00_0.5.4_amd64.AppImage && ./Display00_0.5.4_amd64.AppImage
 ```
 
-> Si hay una versión posterior a 0.5.3, cambia el número en el nombre del archivo (consulta la página de la release).
+> Si hay una versión posterior a 0.5.4, cambia el número en el nombre del archivo (consulta la página de la release).
 
 ## Abrir Display00
 

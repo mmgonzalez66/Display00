@@ -49,13 +49,13 @@ if [[ ${1:-} == --inner ]]; then
   appimage_test "distro limpia, sin display00 ni deps"
   case $KIND in
   deb)
-    sec "INSTALL deb"; run apt-get install -y "$A/Display00_0.5.3_amd64.deb" 2>&1 | tail -15
+    sec "INSTALL deb"; run apt-get install -y "$A/Display00_0.5.4_amd64.deb" 2>&1 | tail -15
     ;;
   rpm-dnf)
-    sec "INSTALL rpm (dnf)"; run dnf install -y "$A/Display00-0.5.3-1.x86_64.rpm" 2>&1 | tail -15
+    sec "INSTALL rpm (dnf)"; run dnf install -y "$A/Display00-0.5.4-1.x86_64.rpm" 2>&1 | tail -15
     ;;
   rpm-zypper)
-    sec "INSTALL rpm (zypper)"; run zypper --non-interactive --no-gpg-checks install -y "$A/Display00-0.5.3-1.x86_64.rpm" 2>&1 | tail -15
+    sec "INSTALL rpm (zypper)"; run zypper --non-interactive --no-gpg-checks install -y "$A/Display00-0.5.4-1.x86_64.rpm" 2>&1 | tail -15
     sec "que provee openSUSE para webkit2gtk 4.1"; zypper -q search --provides -x webkit2gtk4.1 2>&1 | tail -3; zypper -q search libwebkit2gtk 2>&1 | head -6
     rpm -q display00 >/dev/null 2>&1 && echo "OK: instalado sin --nodeps" || echo "FALLO: display00 no se instaló en openSUSE"
     ;;
@@ -69,8 +69,8 @@ if [[ ${1:-} == --inner ]]; then
     appimage_test "con el paquete instalado"
     sec "scripts de mantenimiento con /run/systemd/system simulado (sin bus ni PID1 systemd)"
     mkdir -p /run/systemd/system
-    if [[ $KIND == deb ]]; then run apt-get install -y --reinstall "$A/Display00_0.5.3_amd64.deb" 2>&1 | grep -iE 'display00|error|fail|warn' | head
-    else run rpm -Uvh --force "$A/Display00-0.5.3-1.x86_64.rpm" 2>&1 | tail -5; fi
+    if [[ $KIND == deb ]]; then run apt-get install -y --reinstall "$A/Display00_0.5.4_amd64.deb" 2>&1 | grep -iE 'display00|error|fail|warn' | head
+    else run rpm -Uvh --force "$A/Display00-0.5.4-1.x86_64.rpm" 2>&1 | tail -5; fi
     sec "system-update (root)"; run timeout 60 /usr/bin/display00d --system-update
     sec "DESINSTALAR (con /run/systemd/system simulado)"
     if [[ $KIND == deb ]]; then run apt-get purge -y display00 2>&1 | grep -vE '^\(Reading|debconf' | tail -8
@@ -79,8 +79,8 @@ if [[ ${1:-} == --inner ]]; then
     rmdir /run/systemd/system 2>/dev/null
     ;;
   tar-*)
-    mkdir -p /home/tester/t && tar -xzf "$A"/display00-0.5.3-linux-x86_64.tar.gz -C /home/tester/t && chown -R tester /home/tester/t
-    D=/home/tester/t/display00-0.5.3-linux-x86_64
+    mkdir -p /home/tester/t && tar -xzf "$A"/display00-0.5.4-linux-x86_64.tar.gz -C /home/tester/t && chown -R tester /home/tester/t
+    D=/home/tester/t/display00-0.5.4-linux-x86_64
     sec "bins del tarball"; checkbins $D/display00 $D/display00d
     sec "INSTALL tarball (usuario, install.sh --yes --no-deps)"
     run su tester -c "cd $D && ./install.sh --yes --no-deps" 2>&1 | tail -15

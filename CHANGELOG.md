@@ -3,6 +3,12 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.5.4] - 2026-12-14
+
+### Correcciones
+
+- Con el módulo de NixOS, el modo tapa vuelve a funcionar: el servicio no encontraba `hyprctl`, `setsid` ni el comando de bloqueo porque NixOS le daba un PATH mínimo; ahora usa el mismo que el resto de servicios de usuario (#2, gracias a Martín).
+
 ## [0.5.3] - 2026-12-12
 
 ### Mejoras
