@@ -148,6 +148,10 @@
               unitConfig.StartLimitIntervalSec = 0;
               # default.target: sin UWSM, graphical-session.target no se activa con Hyprland.
               wantedBy = [ "default.target" "graphical-session.target" ];
+              # Las unidades de NixOS solo llevan un PATH mínimo (coreutils, grep, sed,
+              # systemd...): sin esto el daemon no encuentra hyprctl, setsid ni el
+              # comando de bloqueo. Mismo PATH que el resto de servicios de usuario.
+              path = [ "/run/wrappers" "/etc/profiles/per-user/%u" "/run/current-system/sw" ];
               serviceConfig = {
                 ExecStart = "${cfg.package}/bin/display00d";
                 Restart = "always";
