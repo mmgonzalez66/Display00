@@ -51,27 +51,9 @@ import { markSeen, parseChangelog, whatsNewToShow, type ChangelogEntry } from ".
 import changelogMd from "../CHANGELOG.md?raw";
 import pkg from "../package.json";
 import { useDialog } from "./lib/useDialog";
+import { useSlidingIndicator } from "./lib/useSlidingIndicator";
+import { editable, mergeMonitors, sameMonitors } from "./lib/merge";
 import "./App.css";
-
-/** Campos que el usuario puede editar (para saber si hay cambios). */
-const editable = (m: Monitor) =>
-  [m.width, m.height, m.refreshRate, m.x, m.y, m.scale, m.transform, m.disabled, m.vrr, m.mirror].join();
-
-const pickEditable = ({ width, height, refreshRate, x, y, scale, transform, disabled, vrr, mirror }: Monitor) =>
-  ({ width, height, refreshRate, x, y, scale, transform, disabled, vrr, mirror });
-
-/** Igualdad estructural de las listas de monitores (los campos son planos). */
-const sameMonitors = (a: Monitor[], b: Monitor[]) => JSON.stringify(a) === JSON.stringify(b);
-
-/** Incorpora el estado real de Hyprland sin perder lo que el usuario está editando:
- *  los monitores modificados (y no aplicados) conservan los valores del usuario. */
-function merge(current: Monitor[], original: Monitor[], next: Monitor[]): Monitor[] {
-  return next.map((n) => {
-    const c = current.find((m) => m.name === n.name);
-    const o = original.find((m) => m.name === n.name);
-    return c && o && editable(c) !== editable(o) ? { ...n, ...pickEditable(c) } : n;
-  });
-}
 
 export default function App() {
   const [theme, setTheme] = useTheme();
@@ -80,6 +62,9 @@ export default function App() {
   const originalRef = useRef<Monitor[]>([]);
   const hyprDown = useRef(false); // la pantalla "Hyprland no está en ejecución" está visible
   const [selected, setSelected] = useState<number | null>(null);
+  // Sentido del último cambio de pantalla (1: hacia la derecha, -1: izquierda): el panel
+  // entra desde ese lado.
+  const [dir, setDir] = useState<1 | -1 | 0>(0);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; kind: "ok" | "error" } | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -179,7 +164,7 @@ export default function App() {
         setError(null);
         refreshSys();
       }
-      setMonitors((cur) => merge(cur, prev, next));
+      setMonitors((cur) => mergeMonitors(cur, prev, next));
       setOriginal(next);
       originalRef.current = next;
       setSelected((s) =>
@@ -279,6 +264,23 @@ export default function App() {
   }, [checkpoint]);
 
   const onMove = useCallback((id: number, x: number, y: number) => update(id, { x, y }), [update]);
+  /** Selección por el usuario (pestaña o tarjeta): recuerda el sentido para la animación. */
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const choose = useCallback((id: number) => {
+    if (selectedRef.current === id) return;
+    const ms = monitorsRef.current;
+    const from = ms.findIndex((m) => m.id === selectedRef.current);
+    const to = ms.findIndex((m) => m.id === id);
+    setDir(from < 0 || to < 0 ? 0 : to > from ? 1 : -1);
+    setSelected(id);
+  }, []);
+  const tabsRef = useRef<HTMLElement>(null);
+  const tabInd = useSlidingIndicator<HTMLSpanElement>(
+    tabsRef,
+    selected,
+    monitors.map((m) => `${m.id}:${friendlyName(m)}:${m.disabled}`).join(),
+  );
   const selectedId = current?.id;
   const onPanelChange = useCallback(
     (p: Partial<Monitor>) => selectedId !== undefined && update(selectedId, p),
@@ -505,12 +507,13 @@ export default function App() {
           <h1>Display00</h1>
         </div>
 
-        <nav className="monitor-tabs" aria-label="Pantallas">
+        <nav ref={tabsRef} className="monitor-tabs" aria-label="Pantallas">
+          <span ref={tabInd} className="tab-ind" aria-hidden="true" />
           {monitors.map((m) => (
             <button
               key={m.id}
               className={`tab ${m.id === selected ? "active" : ""} ${m.disabled ? "off" : ""}`}
-              onClick={() => setSelected(m.id)}
+              onClick={() => choose(m.id)}
               title={m.description || friendlyName(m)}
               aria-label={friendlyName(m)}
             >
@@ -618,14 +621,14 @@ export default function App() {
         />
       )}
 
-      <main className="content">
+      <main className="content" data-dir={dir}>
         <LayoutCanvas
           monitors={monitors}
           loaded={loaded}
           fitKey={fitKey}
           onRetry={load}
           selected={selected}
-          onSelect={setSelected}
+          onSelect={choose}
           onMove={onMove}
         />
         {current && (
@@ -769,6 +772,8 @@ function PreviewDialog({
   onCopy: () => void;
 }) {
   const ref = useDialog<HTMLDivElement>(onClose);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const ind = useSlidingIndicator<HTMLSpanElement>(tabsRef, format);
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
@@ -781,7 +786,8 @@ function PreviewDialog({
       >
         <header>
           <h2 id="preview-title">Configuración generada</h2>
-          <div className="tabs">
+          <div ref={tabsRef} className="tabs">
+            <span ref={ind} className="tab-ind" aria-hidden="true" />
             <button className={format === "lua" ? "active" : ""} aria-pressed={format === "lua"} onClick={() => onFormat("lua")}>
               monitors.lua
             </button>
@@ -790,7 +796,7 @@ function PreviewDialog({
             </button>
           </div>
         </header>
-        <pre>{preview[format]}</pre>
+        <pre key={format}>{preview[format]}</pre>
         <footer>
           <button onClick={onCopy}>Copiar</button>
           <button className="primary" autoFocus onClick={onClose}>

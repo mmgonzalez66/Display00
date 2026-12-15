@@ -3,6 +3,18 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.5.5] - 2026-12-15
+
+### Mejoras
+
+- La interfaz va mucho más fluida: ahora se dibuja con la tarjeta gráfica. Abrir diálogos y cambiar de pestaña pasa de unos 20-35 fotogramas por segundo, con tirones, a la frecuencia de tu pantalla (hasta 120). Con el controlador propietario de NVIDIA o sin tarjeta gráfica sigue el modo anterior, más compatible.
+- Animaciones al cambiar de pestaña: el fondo de la pestaña activa se desliza hasta la nueva (pantallas, Ajustes y vista de la configuración), el panel de la pantalla entra escalonado desde el lado al que vas, la pantalla elegida en el lienzo late una vez y cada apartado de Ajustes entra suave. Se desactivan si el sistema pide reducir el movimiento.
+- Menos trabajo al cambiar algo en Hyprland (por ejemplo, el foco de pantalla): solo se vuelven a dibujar las pantallas afectadas.
+
+### Correcciones
+
+- Estilo Clásico: al pasar el ratón por la pestaña activa de Ajustes ya no aparece un borde.
+
 ## [0.5.4] - 2026-12-14
 
 ### Correcciones

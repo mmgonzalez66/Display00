@@ -43,6 +43,16 @@ fn detach(args: &[String]) -> bool {
     c.process_group(0).spawn().is_ok()
 }
 
+/// La composición por GPU de WebKitGTK (DMA-BUF) es fiable aquí: hay un nodo de render y no
+/// está cargado el controlador propietario de NVIDIA (ventanas en blanco con algunas versiones).
+fn gpu_compositing_ok() -> bool {
+    let render_node = std::fs::read_dir("/dev/dri").is_ok_and(|d| {
+        d.flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+    });
+    render_node && !std::path::Path::new("/sys/module/nvidia").exists()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |a: &str, b: &str| args.iter().any(|x| x == a || x == b);
@@ -78,9 +88,11 @@ fn main() {
         display00_lib::relaunch::wait_for_previous(&pid.to_string_lossy());
     }
 
-    // WebKitGTK: el renderizador DMA-BUF consume ~35 MB más sin aportar nada a esta app.
-    // Se respeta el valor si el usuario ya lo ha definido.
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+    // WebKitGTK: el renderizador DMA-BUF compone en la GPU. Sin él, cada fotograma se pinta
+    // en la CPU y se copia: los diálogos animaban a ~30 fps en vez de a la frecuencia de la
+    // pantalla (medido en WebKitGTK 2.54 a 120 Hz). Solo se desactiva donde suele fallar
+    // (controlador propietario de NVIDIA) o no hay GPU. Se respeta el valor del usuario.
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() && !gpu_compositing_ok() {
         // SAFETY: se ejecuta al inicio, antes de crear ningún hilo.
         unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
     }

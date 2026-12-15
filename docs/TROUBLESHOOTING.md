@@ -87,20 +87,26 @@ Abre una terminal nueva (o recarga el archivo con `source`). Con `.deb`, `.rpm` 
 
 ## Ventana en blanco o errores gráficos (NVIDIA / WebKit)
 
-Display00 ya establece `WEBKIT_DISABLE_DMABUF_RENDERER=1`. Si la ventana sigue en blanco, desactiva también el modo de composición:
+Display00 compone la interfaz en la GPU (renderizador DMA-BUF de WebKitGTK), salvo con el controlador propietario de NVIDIA o sin GPU, donde establece `WEBKIT_DISABLE_DMABUF_RENDERER=1` por su cuenta. Si la ventana sale en blanco o con errores gráficos, fuerza primero ese modo:
 
 ```sh
-WEBKIT_DISABLE_COMPOSITING_MODE=1 display00
+WEBKIT_DISABLE_DMABUF_RENDERER=1 display00
 ```
 
-Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/.local/share/applications/` y cambia la línea `Exec=` por `Exec=env WEBKIT_DISABLE_COMPOSITING_MODE=1 display00`.
+Si sigue en blanco, desactiva también el modo de composición:
+
+```sh
+WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 display00
+```
+
+Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/.local/share/applications/` y cambia la línea `Exec=` por `Exec=env WEBKIT_DISABLE_DMABUF_RENDERER=1 display00` (añade la otra variable si la necesitaste).
 
 ## El AppImage no arranca
 
 - Error de FUSE (`dlopen(): error loading libfuse.so.2`): instala FUSE 2 (`libfuse2` en Debian/Ubuntu, `fuse2` en Arch, `fuse` en Fedora), o ejecuta:
 
   ```sh
-  ./Display00_0.5.4_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.5.5_amd64.AppImage --appimage-extract-and-run
   ```
 
 - Comprueba el permiso de ejecución: `chmod +x Display00_*.AppImage`.

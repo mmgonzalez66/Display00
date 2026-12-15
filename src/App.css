@@ -109,17 +109,38 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
 .actions .sep { width: 1px; height: 20px; margin: 0 6px; background: var(--border); }
 
 .monitor-tabs {
+  position: relative; /* referencia del indicador deslizante (useSlidingIndicator) */
   display: flex; gap: 2px; flex: 1; justify-content: center; min-width: 0;
-  padding: 3px; overflow-x: auto; scrollbar-width: none;
+  padding: 3px; scrollbar-width: none;
 }
+/* Desplazable solo si las pestañas no caben (lo detecta useSlidingIndicator): con scroll,
+   WebKitGTK anima el indicador en el hilo principal, a la mitad de fotogramas. */
+.monitor-tabs.overflowing { overflow-x: auto; }
+/* Pestañas (pantallas, Ajustes, vista de configuración): al cambiar, el color cambia en seco y
+   solo se anima transform/opacidad. Una transición de color obliga a WebKitGTK a repintar en
+   el hilo principal cada fotograma y baja todo el movimiento a la mitad de fotogramas. */
+.tab, .tabs button, .settings-tab { transition: transform var(--t) var(--ease-spring); }
 .tab {
+  position: relative; z-index: 1; /* por encima del indicador */
   display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
   height: 30px; padding: 0 12px; border-radius: var(--r-sm);
   color: var(--muted); font-weight: 500;
 }
 .tab svg { width: 15px; height: 15px; }
 .tab:hover:not(:disabled) { color: var(--text); background: var(--hover); border-color: transparent; }
-.tab.active { color: var(--text); background: var(--surface-2); border-color: var(--border); box-shadow: var(--shadow-sm); }
+/* La pestaña activa no pinta fondo: lo pone el indicador, que se desliza de una a otra. */
+.tab.active, .tab.active:hover:not(:disabled) { color: var(--text); background: transparent; border-color: transparent; box-shadow: none; }
+.tab-ind, .settings-ind {
+  position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none;
+  transform-origin: 0 0; /* el tamaño se anima con scale desde la esquina (FLIP) */
+}
+.tab-ind.ready, .settings-ind.ready {
+  transition: transform var(--t-slide) var(--ease-out), opacity var(--t-fast) var(--ease);
+}
+.monitor-tabs > .tab-ind {
+  border-radius: var(--r-sm); background: var(--surface-2);
+  border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+}
 .tab.off span { text-decoration: line-through; text-decoration-color: var(--muted); opacity: .7; }
 
 /* ------------------------------------------------------------- Avisos */
@@ -193,14 +214,17 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
   background: var(--bezel-c);
   box-shadow: var(--tile-shadow), inset 0 1px 0 var(--monitor-gloss);
   cursor: grab;
-  transition: background var(--t) var(--ease), box-shadow var(--t) var(--ease), opacity var(--t) var(--ease);
+  /* Sin transiciones de fondo ni sombra: repintarían en el hilo principal (ver .tab). */
+  transition: opacity var(--t) var(--ease);
 }
 /* Deslizamiento al recolocar (no al arrastrar ni en el primer encuadre: ver LayoutCanvas). */
 .canvas.animate .monitor:not(.dragging):not(.following) {
-  transition:
-    transform var(--t-slow) var(--ease-out),
-    background var(--t) var(--ease), box-shadow var(--t) var(--ease), opacity var(--t) var(--ease);
+  transition: transform var(--t-slow) var(--ease-out), opacity var(--t) var(--ease);
 }
+/* Al seleccionarla (pestaña, clic o teclado), la pantalla "late" una vez. `scale` se compone
+   con el transform de la posición y lo anima la GPU. */
+.monitor.selected { animation: tile-pick var(--t-slow) var(--ease-out); }
+@keyframes tile-pick { 35% { scale: 1.035; } }
 .monitor.internal { --chin: 9px; }
 .monitor:hover { --bezel-c: color-mix(in srgb, var(--muted) 45%, var(--surface-3)); }
 .monitor:active { cursor: grabbing; }
@@ -277,9 +301,25 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
   display: flex; flex-direction: column; gap: 20px; padding: 20px;
   background: var(--surface); border-left: 1px solid var(--border);
 }
-/* Al cambiar de pantalla seleccionada el panel se remonta (key) y su contenido entra suave. */
-.panel > * { animation: panel-in var(--t) var(--ease-out); }
-@keyframes panel-in { from { opacity: 0; translate: 0 6px; } }
+/* Al cambiar de pantalla seleccionada el panel se remonta (key) y su contenido entra
+   escalonado, desde el lado de la pantalla elegida (data-dir en .content, ver App).
+   Solo opacidad y transform: la GPU lo compone sin repintar. */
+.panel { overflow-x: clip; } /* que el deslizamiento lateral no saque una barra horizontal */
+.panel > :not(.panel-body), .panel-body > * {
+  animation: panel-in var(--t-slow) var(--ease-out) backwards;
+}
+.panel > :nth-child(2), .panel-body > :nth-child(1) { animation-delay: 30ms; }
+.panel > :nth-child(3), .panel-body > :nth-child(2) { animation-delay: 60ms; }
+.panel-body > :nth-child(3) { animation-delay: 90ms; }
+.panel-body > :nth-child(n+4) { animation-delay: 120ms; }
+.panel > .panel-body ~ * { animation-delay: 140ms; }
+.content[data-dir="1"] .panel > :not(.panel-body),
+.content[data-dir="1"] .panel-body > * { animation-name: panel-in-r; }
+.content[data-dir="-1"] .panel > :not(.panel-body),
+.content[data-dir="-1"] .panel-body > * { animation-name: panel-in-l; }
+@keyframes panel-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes panel-in-r { from { opacity: 0; transform: translateX(18px); } }
+@keyframes panel-in-l { from { opacity: 0; transform: translateX(-18px); } }
 .panel-head { display: flex; flex-direction: column; gap: 4px; }
 .panel-sub { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--fs-sm); color: var(--muted); }
 .panel-sub code { font-size: var(--fs-sm); }
@@ -448,15 +488,18 @@ fieldset.plain:disabled { opacity: .45; }
   margin: 0; padding: 18px 20px; overflow: auto; background: var(--code-bg); color: var(--text-2);
   font-family: var(--font-mono); font-size: var(--fs-md); line-height: 1.6;
 }
-.tabs { display: flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: var(--surface-3); }
+.tabs { position: relative; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-md); background: var(--surface-3); }
 .tabs button {
+  position: relative; z-index: 1;
   height: 28px; padding: 0 12px; border: none; background: transparent; box-shadow: none;
   color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-sm);
 }
-.tabs button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.tabs button.active, .tabs button.active:hover:not(:disabled) { background: transparent; color: var(--text); box-shadow: none; }
+.tabs > .tab-ind { border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow-sm); }
+.modal pre { animation: fade var(--t) var(--ease-out); }
 
 @keyframes fade { from { opacity: 0; } }
-@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.965); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

@@ -95,7 +95,7 @@
 [data-ui="vision"] .monitor-tabs { gap: 6px; justify-content: flex-start; }
 /* Centradas con márgenes automáticos: con justify-content: center, si no caben, el principio
    de la primera pestaña queda fuera del área desplazable y no se puede alcanzar. */
-[data-ui="vision"] .monitor-tabs > :first-child { margin-left: auto; }
+[data-ui="vision"] .monitor-tabs > .tab:first-of-type { margin-left: auto; }
 [data-ui="vision"] .monitor-tabs > :last-child { margin-right: auto; }
 [data-ui="vision"] .tab {
   height: 38px; padding: 0 12px 0 6px; border-radius: 15px; color: var(--muted); font-weight: 600;
@@ -106,11 +106,15 @@
   background: var(--surface-2); color: var(--accent);
 }
 [data-ui="vision"] .tab:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-[data-ui="vision"] .tab.active {
-  color: var(--text); font-weight: 700;
+[data-ui="vision"] .tab.active,
+[data-ui="vision"] .tab.active:hover:not(:disabled) { color: var(--text); font-weight: 700; background: transparent; box-shadow: none; }
+/* El cristal de la pestaña activa lo lleva el indicador deslizante. */
+[data-ui="vision"] .monitor-tabs > .tab-ind {
+  border: 1px solid transparent; border-radius: 15px;
   background: var(--glass-solid) padding-box, var(--edge) border-box;
   box-shadow: 0 7px 11px rgba(0, 0, 0, .04), var(--shadow-sm);
 }
+[data-ui="vision"] .tabs > .tab-ind { border-radius: 12px; }
 [data-ui="vision"] .tab.active svg { background: var(--accent); color: var(--accent-fg); }
 
 /* ------------------------------------------------------------- Avisos */

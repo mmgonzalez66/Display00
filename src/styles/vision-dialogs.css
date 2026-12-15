@@ -71,9 +71,14 @@
 }
 [data-ui="vision"] .settings-tab:hover:not(:disabled):not([aria-selected="true"]) { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); border-color: transparent; }
 [data-ui="vision"] .settings-tab[aria-selected="true"] {
-  background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--text); font-weight: 700;
-  border-color: transparent; box-shadow: 0 7px 11px rgba(0, 0, 0, .04);
+  background: transparent; color: var(--text); font-weight: 700; border-color: transparent; box-shadow: none;
 }
+/* El fondo de la pestaña activa lo lleva el indicador deslizante; su IconBox se tiñe. */
+[data-ui="vision"] .settings-ind {
+  border-radius: 15px; background: color-mix(in srgb, var(--surface) 80%, transparent);
+  box-shadow: 0 7px 11px rgba(0, 0, 0, .04);
+}
+[data-ui="vision"] .settings-ind::before { display: none; }
 [data-ui="vision"] .settings-tab[aria-selected="true"]::before {
   left: 10px; top: 50%; bottom: auto; width: 30px; height: 30px; border-radius: 12px;
   background: radial-gradient(circle, var(--accent-fg) 0 3px, transparent 3.5px), var(--accent);

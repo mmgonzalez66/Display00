@@ -10,6 +10,7 @@ import { ThemeGallery } from "./ThemePicker";
 import { WhatsNew } from "./WhatsNew";
 import type { ChangelogEntry } from "../lib/changelog";
 import { useDialog } from "../lib/useDialog";
+import { useSlidingIndicator } from "../lib/useSlidingIndicator";
 import { useTheme } from "../lib/theme";
 import { UI_STYLES, useUiStyle } from "../lib/uiStyle";
 import {
@@ -252,6 +253,8 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
   });
   const panelRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const navRef = useRef<HTMLDivElement>(null);
+  const navInd = useSlidingIndicator<HTMLSpanElement>(navRef, section);
 
   const select = (id: SettingsSectionId, focus = false) => {
     setSection(id);
@@ -311,7 +314,8 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
         </div>
 
         <div className="settings-layout">
-          <div className="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Apartados de ajustes" onKeyDown={onNavKey}>
+          <div ref={navRef} className="settings-nav" role="tablist" aria-orientation="vertical" aria-label="Apartados de ajustes" onKeyDown={onNavKey}>
+            <span ref={navInd} className="settings-ind" aria-hidden="true" />
             {SETTINGS_SECTIONS.map((s) => (
               <button
                 key={s.id}
@@ -332,6 +336,7 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
 
           <div
             ref={panelRef}
+            key={section}
             className="settings-panel"
             id="settings-panel"
             role="tabpanel"
