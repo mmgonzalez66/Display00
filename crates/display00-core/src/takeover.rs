@@ -50,12 +50,12 @@ fn include_marker(p: &Path) -> &'static str {
     if is_lua(p) { INCLUDE_LUA } else { INCLUDE_CONF }
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     a == b
         || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
 }
 
-fn glob_match(p: &[char], s: &[char]) -> bool {
+pub(crate) fn glob_match(p: &[char], s: &[char]) -> bool {
     match p.split_first() {
         None => s.is_empty(),
         Some(('*', rest)) => (0..=s.len()).any(|i| glob_match(rest, &s[i..])),
@@ -66,7 +66,7 @@ fn glob_match(p: &[char], s: &[char]) -> bool {
 }
 
 /// Expande una ruta de `source =` (`~`, `$HOME`, relativa a la carpeta, globs simples).
-fn expand_conf(raw: &str, dir: &Path, vars: &[(String, String)]) -> Vec<PathBuf> {
+pub(crate) fn expand_conf(raw: &str, dir: &Path, vars: &[(String, String)]) -> Vec<PathBuf> {
     let raw = raw.split(" #").next().unwrap_or(raw).trim();
     let home = std::env::var("HOME").unwrap_or_default();
     // Variables de la propia config (`$configs = ~/.config/hypr`), las de nombre más
@@ -104,7 +104,7 @@ fn expand_conf(raw: &str, dir: &Path, vars: &[(String, String)]) -> Vec<PathBuf>
 }
 
 /// Primer texto entrecomillado de una llamada `require`/`dofile`/`loadfile`.
-fn lua_include_arg(t: &str) -> Option<String> {
+pub(crate) fn lua_include_arg(t: &str) -> Option<String> {
     let pos = ["require", "dofile", "loadfile"]
         .iter()
         .filter_map(|k| t.find(k).map(|i| (i, *k)))
@@ -125,7 +125,7 @@ fn lua_include_arg(t: &str) -> Option<String> {
 
 /// Ruta a la que apunta un include Lua: `require("a.b")` → `dir/a/b.lua`; las rutas de
 /// `dofile` se usan tal cual.
-fn lua_target(arg: &str, dir: &Path, is_require: bool) -> PathBuf {
+pub(crate) fn lua_target(arg: &str, dir: &Path, is_require: bool) -> PathBuf {
     if !is_require {
         let home = std::env::var("HOME").unwrap_or_default();
         let s = arg.replacen('~', &home, usize::from(arg.starts_with('~')));

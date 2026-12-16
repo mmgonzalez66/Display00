@@ -8,7 +8,10 @@
 //!
 //! 1. si es de televisión y el monitor ofrece uno equivalente de PC (±0,6 Hz), se usa;
 //! 2. si no hay equivalente, se genera un modeline CVT con borrado reducido, que no es
-//!    un formato de televisión y se envía siempre con rango completo.
+//!    un formato de televisión y se envía siempre con rango completo. Solo cuando el
+//!    usuario elige el modo en la app (`Monitor::modeline_ok`, con reversión a los 15 s)
+//!    o si ya hay uno en uso: algunas teles y proyectores rechazan los modelines y se
+//!    quedarían sin señal, así que los caminos automáticos nunca crean uno nuevo.
 
 use crate::monitor::Monitor;
 
@@ -124,9 +127,19 @@ pub fn output_mode(m: &Monitor) -> String {
         .filter(|&(mw, mh, mhz)| mw == w && mh == h && (mhz - hz).abs() < 0.6)
         .filter(|&(mw, mh, mhz)| !is_tv_mode(mw, mh, mhz))
         .min_by(|a, b| (a.2 - hz).abs().total_cmp(&(b.2 - hz).abs()));
-    match pc {
-        Some((_, _, pc_hz)) => format!("{w}x{h}@{pc_hz:.2}"),
-        None => cvt_rb_modeline(w, h, hz),
+    if let Some((_, _, pc_hz)) = pc {
+        return format!("{w}x{h}@{pc_hz:.2}");
+    }
+    let modeline = cvt_rb_modeline(w, h, hz);
+    // Ya en uso: Hyprland informa un refresco que no está en la lista (~59,72) o el
+    // exacto del CVT (59,934 para 60 Hz, a solo 0,006 del 59,94 anunciado).
+    let running = (!listed && !m.available_modes.is_empty())
+        || parse_modeline(&modeline).is_some_and(|(_, _, c)| (c - m.refresh_rate).abs() < 0.003);
+    if m.modeline_ok || running {
+        modeline
+    } else {
+        // Modo de televisión anunciado por el monitor: se usa tal cual.
+        m.mode()
     }
 }
 
@@ -160,11 +173,16 @@ mod tests {
     fn hdmi_prefers_pc_equivalent() {
         assert_eq!(output_mode(&hdmi("HDMI-A-1", 120.0)), "1920x1080@119.98");
         assert_eq!(output_mode(&hdmi("HDMI-A-1", 119.98)), "1920x1080@119.98");
-        // Sin equivalente de PC: modeline CVT-RB (el mismo que `cvt -r 1920 1080 60`).
+        // Sin equivalente de PC, elegido en la app: modeline CVT-RB (el mismo que
+        // `cvt -r 1920 1080 60`).
+        let mut chosen = hdmi("HDMI-A-1", 60.0);
+        chosen.modeline_ok = true;
         assert_eq!(
-            output_mode(&hdmi("HDMI-A-1", 60.0)),
+            output_mode(&chosen),
             "modeline 138.50 1920 1968 2000 2080 1080 1083 1088 1111 +hsync -vsync"
         );
+        // En un camino automático no se crea: el modo de televisión anunciado tal cual.
+        assert_eq!(output_mode(&hdmi("HDMI-A-1", 60.0)), "1920x1080@60.00");
         // Otros modos y conectores no se tocan.
         assert_eq!(output_mode(&hdmi("DP-1", 120.0)), "1920x1080@120.00");
         let mut sxga = hdmi("HDMI-A-1", 75.03);

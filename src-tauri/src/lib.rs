@@ -282,7 +282,8 @@ async fn takeover() -> Result<TakeoverReport, String> {
         Err(e) => {
             // Deshace el include para que el estado quede como estaba.
             if include_added && let Some(orig) = snapshot {
-                let _ = std::fs::write(std::fs::canonicalize(&main).unwrap_or(main), orig);
+                // Atómico y a través del enlace: un fallo aquí no puede dejarlo vacío.
+                let _ = config::write_atomic(&main, &String::from_utf8_lossy(&orig));
             }
             return Err(e);
         }
@@ -476,12 +477,17 @@ struct ApplyStarted {
 async fn apply_monitors(
     app: AppHandle,
     state: State<'_, PendingState>,
-    monitors: Vec<Monitor>,
+    mut monitors: Vec<Monitor>,
 ) -> Result<ApplyStarted, String> {
     validate_layout(&monitors)?;
     let hypr = hyprland()?;
     // Sin salidas virtuales (no son reales y no hay que reescribirlas al revertir).
     let live = physical_monitors_of(&hypr)?;
+    // Aplicado por el usuario, con reversión si no lo confirma: se puede generar el modeline
+    // HDMI (ver `modes`). Los caminos automáticos (daemon) no lo crean.
+    for m in &mut monitors {
+        m.modeline_ok = true;
+    }
     // Si ya había un cambio pendiente, se conserva su "anterior" original.
     let previous = lock(&state).previous.clone().unwrap_or(live);
     // La marca va antes de tocar nada: el daemon no debe aprender el estado intermedio.

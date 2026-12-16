@@ -17,8 +17,8 @@ const USAGE: &str = concat!(
 /// Devuelve true si el hijo se ha lanzado y este proceso debe terminar.
 fn detach(args: &[String]) -> bool {
     // En AppImage, current_exe apunta a un montaje temporal que desaparece al salir el padre.
-    let exe = match std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()) {
-        Some(p) => p.into(),
+    let exe = match display00_core::update::own_appimage() {
+        Some(p) => p,
         None => match std::env::current_exe() {
             Ok(p) => p,
             Err(_) => return false,

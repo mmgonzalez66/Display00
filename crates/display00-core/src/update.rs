@@ -361,10 +361,23 @@ fn local_prefix() -> Option<PathBuf> {
     )
 }
 
-/// AppImage en uso: `$APPIMAGE`, o (para el daemon copiado) el que dejó anotado la app.
+/// `$APPIMAGE`, solo si este proceso corre de verdad dentro de ese AppImage (su binario
+/// está bajo `$APPDIR`, el montaje que fija el runtime). Un programa lanzado desde otro
+/// AppImage (terminal, lanzador...) hereda su `APPIMAGE`: creérselo haría que la
+/// actualización sobrescribiera el AppImage de esa otra aplicación.
+pub fn own_appimage() -> Option<PathBuf> {
+    let img = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty())?;
+    let appdir = std::env::var_os("APPDIR").filter(|v| !v.is_empty())?;
+    let appdir = std::fs::canonicalize(&appdir).unwrap_or_else(|_| PathBuf::from(appdir));
+    let exe = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    let img = PathBuf::from(img);
+    (exe.starts_with(&appdir) && img.is_file()).then_some(img)
+}
+
+/// AppImage en uso: [`own_appimage`], o (para el daemon copiado) el que dejó anotado la app.
 fn appimage_path() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(p));
+    if let Some(p) = own_appimage() {
+        return Some(p);
     }
     if current_exe()? != service::installed_binary() {
         return None;
@@ -1017,15 +1030,31 @@ fn install_package(kind: InstallKind, file: &Path, sha: &str, prompt: bool) -> R
     }
 }
 
-fn install_appimage(file: &Path) -> Result<(), String> {
+fn install_appimage(file: &Path, version: &str) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
     let target = appimage_path().ok_or("no se conoce la ruta del AppImage")?;
     let tmp = target.with_extension("AppImage.new");
+    // Sin las variables del AppImage actual: las pone el runtime del nuevo.
+    let appimage = |extract: bool| {
+        let mut c = Command::new(&tmp);
+        for v in ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] {
+            c.env_remove(v);
+        }
+        if extract {
+            c.env("APPIMAGE_EXTRACT_AND_RUN", "1");
+        }
+        c
+    };
     let staged = std::fs::copy(file, &tmp)
         .map_err(|e| format!("no se pudo copiar el AppImage: {e}"))
         .and_then(|_| {
             std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
                 .map_err(|e| e.to_string())
+        })
+        // Sin FUSE el AppImage solo arranca extrayéndose: se prueba también así.
+        .and_then(|()| {
+            smoke_test(|| appimage(false), "display00", version)
+                .or_else(|_| smoke_test(|| appimage(true), "display00", version))
         })
         .and_then(|()| std::fs::rename(&tmp, &target).map_err(|e| e.to_string()));
     if let Err(e) = staged {
@@ -1043,6 +1072,63 @@ fn install_appimage(file: &Path) -> Result<(), String> {
     {
         // Recoger al hijo para no dejar un zombi en el daemon.
         std::thread::spawn(move || child.wait());
+    }
+    Ok(())
+}
+
+/// Ejecuta `cmd --version` (como mucho `timeout`) y devuelve su salida si terminó bien.
+fn version_output(mut cmd: Command, timeout: std::time::Duration) -> Option<String> {
+    use std::io::Read;
+    cmd.arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) if st.success() => {
+                let mut out = String::new();
+                child.stdout.take()?.read_to_string(&mut out).ok()?;
+                return Some(out.trim().to_string());
+            }
+            Ok(None) if start.elapsed() < timeout => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Ok(Some(_)) => return None,
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// ¿`out` es lo que imprime `name --version` en `version`? Una preversión puede llevar el
+/// número sin el sufijo (`0.6.0` para `0.6.0-rc1`).
+pub fn version_matches(out: &str, name: &str, version: &str) -> bool {
+    let base = version.split('-').next().unwrap_or(version);
+    [version, base].iter().any(|v| out == format!("{name} {v}"))
+}
+
+/// Comprueba que un binario nuevo arranca antes de sustituir al que funciona: una versión
+/// que ni arranca (librería que falta, binario roto) dejaría la app y el daemon en bucle.
+fn smoke_test(cmd: impl Fn() -> Command, name: &str, version: &str) -> Result<(), String> {
+    let out = version_output(cmd(), std::time::Duration::from_secs(60));
+    if out.is_some_and(|o| version_matches(&o, name, version)) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{name} {version} no arranca en este sistema; se conserva la versión actual"
+        ))
+    }
+}
+
+/// Prueba de arranque de los binarios extraídos de un tar.gz (en `src`).
+fn smoke_test_dir(src: &Path, version: &str) -> Result<(), String> {
+    for b in ["display00d", "display00"] {
+        smoke_test(|| Command::new(src.join(b)), b, version)?;
     }
     Ok(())
 }
@@ -1139,7 +1225,15 @@ fn install_nix(n: &NixSelf, tarball: &Path, dir: &Path, version: &str) -> Result
     place(stage.join("version"), n.version_file())
 }
 
-fn install_local(tarball: &Path, dir: &Path, sha: &str, prompt: bool) -> Result<(), String> {
+fn install_local(
+    tarball: &Path,
+    dir: &Path,
+    sha: &str,
+    version: &str,
+    prompt: bool,
+) -> Result<(), String> {
+    let src = extract_tarball(tarball, dir, "install.sh")?;
+    smoke_test_dir(&src, version)?;
     // Instalación de sistema: se extrae y ejecuta ya como root (ver `ROOT_STAGE`).
     if local_is_system() {
         return run_staged_as_root(
@@ -1150,7 +1244,7 @@ fn install_local(tarball: &Path, dir: &Path, sha: &str, prompt: bool) -> Result<
             prompt,
         );
     }
-    let script = extract_tarball(tarball, dir, "install.sh")?.join("install.sh");
+    let script = src.join("install.sh");
     let mut args = vec![script.to_string_lossy().into_owned()];
     if local_is_system() {
         args.push("--system".into());
@@ -1268,8 +1362,8 @@ pub fn install(status: &UpdateStatus, prompt: bool) -> Result<(), String> {
             return Err("el sha256 de la descarga no coincide, no se instala".into());
         }
         match kind {
-            InstallKind::AppImage => install_appimage(&file),
-            InstallKind::Local => install_local(&file, &dir, &expected, prompt),
+            InstallKind::AppImage => install_appimage(&file, &version),
+            InstallKind::Local => install_local(&file, &dir, &expected, &version, prompt),
             InstallKind::NixSelf => {
                 let n = nix_self().ok_or("faltan los datos del lanzador de Nix")?;
                 install_nix(&n, &file, &dir, &version)
@@ -1285,6 +1379,43 @@ pub fn install(status: &UpdateStatus, prompt: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prueba_de_arranque_antes_de_sustituir() {
+        let root = std::env::temp_dir().join(format!("d00-smoke-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // Binarios que arrancan y dicen la versión esperada: pasa.
+        let good = fake_release(&root.join("good"), "0.9.0", "0.9.0");
+        let src = extract_tarball(&good, &root.join("good"), "display00d").unwrap();
+        assert!(smoke_test_dir(&src, "0.9.0").is_ok());
+        // Otra versión (paquete equivocado) o un binario que no arranca: no se instala.
+        assert!(smoke_test_dir(&src, "0.9.1").is_err());
+        std::fs::write(src.join("display00"), "#!/bin/sh\nexit 127\n").unwrap();
+        assert!(smoke_test_dir(&src, "0.9.0").is_err());
+        std::fs::remove_file(src.join("display00d")).unwrap();
+        assert!(smoke_test_dir(&src, "0.9.0").is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prueba_de_arranque_con_tiempo_limite() {
+        let mut c = Command::new("sh");
+        c.args(["-c", "sleep 5", "x"]);
+        let t = std::time::Instant::now();
+        assert_eq!(
+            version_output(c, std::time::Duration::from_millis(200)),
+            None
+        );
+        assert!(t.elapsed() < std::time::Duration::from_secs(3));
+    }
+
+    #[test]
+    fn version_de_la_prueba_de_arranque() {
+        assert!(version_matches("display00d 0.5.9", "display00d", "0.5.9"));
+        assert!(version_matches("display00 0.6.0", "display00", "0.6.0-rc1"));
+        assert!(!version_matches("display00 0.5.8", "display00", "0.5.9"));
+        assert!(!version_matches("display00d 0.5.9", "display00", "0.5.9"));
+    }
 
     /// tar.gz como el de la release, con binarios falsos que dicen ser `version`.
     fn fake_release(root: &Path, version: &str, reported: &str) -> PathBuf {

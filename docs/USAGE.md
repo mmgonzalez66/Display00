@@ -133,7 +133,7 @@ Detalles:
 
 ## Colores correctos por HDMI
 
-Por HDMI, los modos que coinciden con un formato de televisión (1080p a 60/120 Hz exactos, 720p, 4K a 60 Hz…) se envían con rango de color limitado y el negro se ve gris. Al aplicar un modo en HDMI, Display00 usa automáticamente el equivalente "de PC" (p. ej. 119,98 Hz) o, si no existe, un modeline CVT de borrado reducido. No hay nada que configurar. Más en [TROUBLESHOOTING.md](TROUBLESHOOTING.md#los-colores-o-el-contraste-cambian-por-hdmi).
+Por HDMI, los modos que coinciden con un formato de televisión (1080p a 60/120 Hz exactos, 720p, 4K a 60 Hz…) se envían con rango de color limitado y el negro se ve gris. Al aplicar un modo en HDMI, Display00 usa automáticamente el equivalente "de PC" (p. ej. 119,98 Hz) o, si no existe, un modeline CVT de borrado reducido (solo al aplicarlo desde la app, que lo deshace si no confirmas). No hay nada que configurar. Más en [TROUBLESHOOTING.md](TROUBLESHOOTING.md#los-colores-o-el-contraste-cambian-por-hdmi).
 
 ## Ajustes
 

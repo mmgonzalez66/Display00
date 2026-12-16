@@ -499,6 +499,52 @@ fn save_twice_is_byte_stable_and_second_save_touches_nothing() {
 }
 
 #[test]
+fn save_refuses_a_monitors_file_with_user_config_and_leaves_it_intact() {
+    let cases = [
+        (
+            true,
+            "-- mío\nhl.monitor({ output = \"DP-1\", mode = \"preferred\" })\n\
+             hl.workspace_rule({ workspace = \"1\", monitor = \"DP-1\" })\n",
+        ),
+        (
+            true,
+            "hl.monitor({ output = mi_salida, mode = \"preferred\" })\n", // salida no literal
+        ),
+        (
+            false,
+            "monitor=DP-1,preferred,auto,1\nworkspace=1,monitor:DP-1\n",
+        ),
+    ];
+    for (lua, user) in cases {
+        let _g = cfg_lock();
+        let dir = reset_cfg(lua);
+        let file = dir.join(if lua { "monitors.lua" } else { "monitors.conf" });
+        fs::write(&file, user).unwrap();
+        let ms = vec![mon("eDP-1", "Laptop", 1920, 1080, 60.0, 0, &[])];
+        let err = config::save(&ms).unwrap_err();
+        assert!(err.contains("no es de monitores"), "lua={lua}: {err}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), user, "lua={lua}");
+    }
+}
+
+#[test]
+fn what_display00_writes_is_never_foreign() {
+    let ms = with_one_enabled(vec![
+        mon("eDP-1", "Laptop \"Ü\"", 1920, 1200, 60.0, 0, &[]),
+        mon("DP-1", "Dell, Ext", 2560, 1440, 144.0, 1920, &[]),
+    ]);
+    for lua in [true, false] {
+        let text = render_file(&ms, "", lua)
+            + &config::autostart_block(Path::new("/usr/bin/display00d"), lua);
+        assert_eq!(
+            config::foreign_lines(&text, lua),
+            Vec::<String>::new(),
+            "lua={lua}"
+        );
+    }
+}
+
+#[test]
 fn save_through_symlink_keeps_the_link_and_updates_target() {
     let _g = cfg_lock();
     let dir = reset_cfg(true);

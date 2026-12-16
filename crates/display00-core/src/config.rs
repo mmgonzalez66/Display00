@@ -621,7 +621,7 @@ pub(crate) fn write_synced(tmp: &Path, content: &[u8]) -> std::io::Result<()> {
 /// sustituir el fichero (montaje de un solo fichero...) escribe directamente; si lo que
 /// falla es la propia escritura (disco lleno, cuota...), devuelve el error sin tocar el
 /// original: reescribirlo a mano lo dejaría truncado.
-pub(crate) fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
+pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
     // Varios hilos del mismo proceso (comandos de la app) pueden guardar a la vez.
@@ -638,8 +638,15 @@ pub(crate) fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
         std::process::id(),
         SEQ.fetch_add(1, Ordering::Relaxed)
     ));
-    let Ok(mut f) = std::fs::File::create(&tmp) else {
-        return std::fs::write(&real, content);
+    let mut f = match std::fs::File::create(&tmp) {
+        Ok(f) => f,
+        // Carpeta de solo escritura para el fichero (no se pueden crear temporales): se
+        // escribe directamente. Cualquier otro error (disco lleno, cuota...) se devuelve
+        // sin tocar el original: reescribirlo a mano podría dejarlo vacío.
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            return std::fs::write(&real, content);
+        }
+        Err(e) => return Err(e),
     };
     let written = f.write_all(content.as_bytes()).and_then(|()| {
         if let Ok(meta) = std::fs::metadata(&real) {
@@ -652,9 +659,14 @@ pub(crate) fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    std::fs::rename(&tmp, &real).or_else(|_| {
+    std::fs::rename(&tmp, &real).or_else(|e| {
         let _ = std::fs::remove_file(&tmp);
-        std::fs::write(&real, content)
+        // Solo si el fichero no admite `rename` (montaje de un solo fichero, EBUSY).
+        if e.raw_os_error() == Some(libc::EBUSY) {
+            std::fs::write(&real, content)
+        } else {
+            Err(e)
+        }
     })
 }
 
@@ -670,6 +682,53 @@ fn resolve_target(path: &Path) -> PathBuf {
     }
 }
 
+/// Líneas de un fichero de monitores que Display00 no sabe regenerar: todo lo que no sea
+/// una regla de monitor, un comentario, una línea vacía, el preludio de la tapa o el
+/// bloque de arranque. [`save`] reescribe el fichero entero, así que se perderían.
+pub fn foreign_lines(existing: &str, lua: bool) -> Vec<String> {
+    let src = strip_autostart(existing);
+    let lines: Vec<&str> = src.split('\n').collect();
+    let comment = if lua { "--" } else { "#" };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let t = line.trim();
+        if lua {
+            if t.starts_with("local function display00_probe(")
+                && let Some(k) = lines[i..]
+                    .iter()
+                    .position(|l| l.trim_start().starts_with("local display00_lid_off ="))
+            {
+                i += k + 1;
+                continue;
+            }
+            if let Some((col, open, close)) = crate::takeover::lua_monitor_call(line)
+                .filter(|(c, ..)| line[..*c].trim().is_empty())
+            {
+                let end = crate::takeover::block_end(&lines, i, col, open, close, comment);
+                // Solo es regenerable si se sabe de qué salida es (si no, `render_file` la
+                // descartaría).
+                if lua_output(&lines[i..=end].join("\n")).is_some() {
+                    i = end + 1;
+                    continue;
+                }
+            }
+        } else if t
+            .strip_prefix("monitor")
+            .is_some_and(|r| r.trim_start().starts_with('='))
+        {
+            i += 1;
+            continue;
+        }
+        if !t.is_empty() && !t.starts_with(comment) {
+            out.push(t.to_string());
+        }
+        i += 1;
+    }
+    out
+}
+
 /// Guarda la disposición (con copia `.bak` del fichero anterior). Devuelve la ruta.
 pub fn save(monitors: &[Monitor]) -> Result<PathBuf, String> {
     let path = target_file();
@@ -680,6 +739,15 @@ pub fn save(monitors: &[Monitor]) -> Result<PathBuf, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("No se pudo leer {}: {e}", path.display())),
     };
+    // Fichero con configuración propia del usuario (`workspace=`, binds, código Lua...):
+    // regenerarlo la borraría. No se toca.
+    if let Some(first) = foreign_lines(&existing, lua).first() {
+        return Err(format!(
+            "{} contiene configuración que no es de monitores (p. ej. «{first}»). Display00 \
+             no lo sobrescribe para no perderla: mueve esas líneas a otro fichero.",
+            path.display()
+        ));
+    }
     let content = render_current(monitors, &existing, lua);
     if content == existing {
         return Ok(path); // sin cambios: no se escribe nada (ni copia de seguridad)
@@ -827,26 +895,56 @@ fn code_lines(src: &str, comment: &str) -> Vec<String> {
         .collect()
 }
 
-/// ¿Esta línea carga el fichero de monitores `monitors.(lua|conf)` de la carpeta?
-fn line_includes(flavor: Flavor, line: &str, file: &Path) -> bool {
-    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+/// ¿Esta línea carga el fichero de monitores `file`? Se compara la ruta resuelta (no
+/// subcadenas): `source = ~/.config/hypr/configs/monitors.conf` o
+/// `require("config.monitors")` son otros ficheros y no cuentan como incluido.
+fn line_includes(flavor: Flavor, line: &str, file: &Path, dir: &Path) -> bool {
+    use crate::takeover::{expand_conf, glob_match, lua_include_arg, lua_target};
     match flavor {
-        Flavor::Lua => {
-            // `require("monitors")` (relativo a la carpeta) o la ruta completa; no
-            // `config.monitors`, que es otro fichero.
-            (line.contains("require") || line.contains("dofile") || line.contains("loadfile"))
-                && (line.contains(name)
-                    || line.contains("\"monitors\"")
-                    || line.contains("'monitors'"))
-                && !line.contains("config.monitors")
-                && !line.contains("config/monitors")
-        }
+        Flavor::Lua => lua_include_arg(line).is_some_and(|arg| {
+            // Misma regla que el recorrido de `takeover`.
+            let target = lua_target(&arg, dir, line.contains("require"));
+            same_path(&target, file)
+        }),
         Flavor::Classic => {
-            let Some(path) = source_path(line) else {
+            let Some(raw) = source_path(line) else {
                 return false;
             };
-            path.ends_with(name) || (path.ends_with("/*.conf") && path.contains("hypr"))
+            if expand_conf(raw, dir, &[])
+                .iter()
+                .any(|t| same_path(t, file))
+            {
+                return true;
+            }
+            // Comodín de la misma carpeta (`~/.config/hypr/*.conf`) aunque el fichero de
+            // monitores aún no exista.
+            let (parent, pat) = match raw.rsplit_once('/') {
+                Some((d, pat)) => (expand_conf(d, dir, &[]).into_iter().next(), pat),
+                None => (Some(dir.to_path_buf()), raw),
+            };
+            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            pat.contains(['*', '?'])
+                && parent
+                    .zip(file.parent())
+                    .is_some_and(|(a, b)| same_path(&a, b))
+                && glob_match(
+                    &pat.chars().collect::<Vec<_>>(),
+                    &name.chars().collect::<Vec<_>>(),
+                )
         }
+    }
+}
+
+/// Misma ruta, aunque el fichero aún no exista (se compara la carpeta canónica y el nombre).
+fn same_path(a: &Path, b: &Path) -> bool {
+    if crate::takeover::same_file(a, b) {
+        return true;
+    }
+    match (a.parent(), b.parent()) {
+        (Some(pa), Some(pb)) => {
+            a.file_name() == b.file_name() && crate::takeover::same_file(pa, pb)
+        }
+        _ => false,
     }
 }
 
@@ -891,7 +989,8 @@ fn is_included(flavor: Flavor, dir: &Path, main_src: &str, file: &Path) -> bool 
     let lines = code_lines(main_src, comment);
     // Rutas con `$variables`, relativas a otro fichero, etc.: lo resuelve el recorrido
     // de `takeover`.
-    if lines.iter().any(|l| line_includes(flavor, l, file)) || crate::takeover::has_own_include(dir)
+    if lines.iter().any(|l| line_includes(flavor, l, file, dir))
+        || crate::takeover::has_own_include(dir)
     {
         return true;
     }
@@ -902,7 +1001,7 @@ fn is_included(flavor: Flavor, dir: &Path, main_src: &str, file: &Path) -> bool 
         .any(|src| {
             code_lines(&src, comment)
                 .iter()
-                .any(|l| line_includes(flavor, l, file))
+                .any(|l| line_includes(flavor, l, file, dir))
         })
 }
 
@@ -1213,6 +1312,36 @@ hl.monitor({
         assert!(include_status_in(&d).included);
         let txt = std::fs::read_to_string(&main).unwrap();
         assert!(txt.contains("preferred,auto,1\n"), "{txt}");
+    }
+
+    #[test]
+    fn include_compara_la_ruta_resuelta_no_el_nombre() {
+        let d = tmpdir("incl-ruta");
+        let dd = d.display();
+        let conf = |src: String| {
+            std::fs::write(d.join("hyprland.conf"), src).unwrap();
+            include_status_in(&d).included
+        };
+        // Otro `monitors.conf` (subcarpeta) o comodín de otra carpeta: no es el nuestro.
+        assert!(!conf(format!("source = {dd}/configs/monitors.conf\n")));
+        assert!(!conf(format!("source = {dd}/conf.d/*.conf\n")));
+        assert!(!conf("source = old-monitors.conf\n".into()));
+        // El nuestro: ruta absoluta, relativa o comodín de la misma carpeta (aunque aún
+        // no exista el fichero).
+        assert!(conf(format!("source = {dd}/monitors.conf\n")));
+        assert!(conf("source = ./monitors.conf\n".into()));
+        assert!(conf(format!("source = {dd}/*.conf\n")));
+
+        let d = tmpdir("incl-ruta-lua");
+        let dd = d.display();
+        let lua = |src: String| {
+            std::fs::write(d.join("hyprland.lua"), src).unwrap();
+            include_status_in(&d).included
+        };
+        assert!(!lua(format!("dofile(\"{dd}/otra/monitors.lua\")\n")));
+        assert!(!lua("require(\"configs.monitors\")\n".into()));
+        assert!(lua(format!("dofile(\"{dd}/monitors.lua\")\n")));
+        assert!(lua("require(\"monitors\")\n".into()));
     }
 
     #[test]

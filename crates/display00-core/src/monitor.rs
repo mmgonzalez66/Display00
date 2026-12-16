@@ -47,6 +47,12 @@ pub struct Monitor {
     /// Lo rellena `ipc` al leer la lista.
     #[serde(skip)]
     pub dup_desc: bool,
+    /// Se puede generar un modeline CVT-RB nuevo para este monitor (ver `modes`). Solo lo
+    /// activa la app para un modo que el usuario acaba de elegir, que se revierte solo si
+    /// no lo confirma: algunas teles y proyectores no muestran imagen con un modeline.
+    /// Los caminos automáticos (daemon, recargas) solo regeneran uno que ya esté en uso.
+    #[serde(skip)]
+    pub modeline_ok: bool,
 }
 
 fn yes() -> bool {

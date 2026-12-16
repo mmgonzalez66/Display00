@@ -1,6 +1,6 @@
 [package]
 name = "display00"
-version = "0.5.8"
+version = "0.5.9"
 description = "Gestor de pantallas para Hyprland"
 authors = ["marioxdlolhola"]
 license = "MIT"

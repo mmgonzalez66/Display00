@@ -134,7 +134,9 @@ fn hdmi_with_pc_timings_stays_stable_when_reapplied() {
 #[test]
 fn modeline_output_is_stable_after_hyprland_reports_approximate_rate() {
     let list = ["1920x1080@60.00Hz", "1920x1080@59.94Hz"];
-    let first = output_mode(&hdmi(1920, 1080, 60.0, &list));
+    let mut chosen = hdmi(1920, 1080, 60.0, &list);
+    chosen.modeline_ok = true; // elegido en la app
+    let first = output_mode(&chosen);
     assert!(first.starts_with("modeline "));
     let (w, h, hz) = parse_modeline(&first).unwrap();
     assert_eq!((w, h), (1920, 1080));

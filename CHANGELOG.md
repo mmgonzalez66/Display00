@@ -3,6 +3,26 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.5.9] - 2026-12-16
+
+### Correcciones
+
+- **Los televisores y proyectores HDMI ya no pueden quedarse sin señal por un modeline automático.** El modo CVT con borrado reducido (rango de color completo) solo se genera cuando eliges el modo en la app, con la cuenta atrás para deshacerlo; el daemon y las recargas usan el modo que anuncia la pantalla o el modeline que ya estabas usando.
+- **Una actualización que no arranca ya no se instala.** Antes de sustituir los binarios (instalación local o AppImage) se comprueba que la versión nueva arranca; si no, se conserva la actual.
+- **Si el daemon se reinicia en bucle, busca enseguida una versión corregida**, en vez de esperar a la consulta de los 2 minutos, a la que no llegaría.
+- **`sudo -E display00d --update-now` ya no deja ficheros de root en tu carpeta personal**, que bloqueaban las actualizaciones siguientes.
+- **`install.sh --system` respeta el temporizador de actualizaciones si lo desactivaste**, y al desinstalar ya no desactiva el del paquete deb/rpm/pacman.
+- **Un `monitors.json` corrupto enlazado desde tus dotfiles conserva el enlace.**
+- **El modo tapa usa la misma carpeta de estado que su comprobación de arranque** cuando `XDG_STATE_HOME` está vacía.
+- **El daemon ya no reconecta en bucle** si Hyprland cierra el socket de eventos nada más abrirlo.
+- **Display00 ya no sobrescribe un fichero de monitores con configuración propia.** Si `monitors.lua` o `monitors.conf` contiene algo más que reglas de monitor (espacios de trabajo, atajos, código Lua…), no se regenera y se avisa, en vez de perder esas líneas.
+- **El include del fichero de monitores se reconoce por su ruta real.** Otro `monitors.conf` (p. ej. `configs/monitors.conf`) ya no cuenta como incluido, así que tomar el control ya no puede dejar Hyprland sin reglas de monitor.
+- **Un error de escritura (disco lleno, cuota…) ya no puede dejar vacía la configuración.** Solo se escribe sin fichero temporal cuando la carpeta no lo permite.
+- **Un `APPIMAGE` heredado de otra aplicación ya no se toma por el de Display00**, así que una actualización ya no puede sobrescribir el AppImage de otro programa.
+- **`install.sh --uninstall` solo quita el bloque de arranque si está completo**; nunca borra hasta el final del fichero.
+- **Las versiones se publican solo si pasan los tests y sus binarios arrancan.** La firma de la release se hace en un paso aparte que no ejecuta código de dependencias, y las acciones de CI van fijadas por commit.
+- **Los tests ya no pueden tocar la configuración real de Hyprland.**
+
 ## [0.5.8] - 2026-12-16
 
 ### Correcciones

@@ -35,10 +35,17 @@ pub struct MonitorConf {
 
 impl MonitorConf {
     pub fn of(m: &Monitor) -> Self {
+        // Modeline elegido en la app: se recuerda su refresco real (~59,93), que no está en
+        // la lista de modos, para que al reaplicarlo se regenere el mismo modeline.
+        let refresh = m
+            .modeline_ok
+            .then(|| crate::modes::parse_modeline(&crate::modes::output_mode(m)))
+            .flatten()
+            .map_or(m.refresh_rate, |(_, _, hz)| hz);
         Self {
             width: m.width,
             height: m.height,
-            refresh: m.refresh_rate,
+            refresh,
             scale: m.scale,
             transform: m.transform,
             vrr: m.vrr,
@@ -48,6 +55,10 @@ impl MonitorConf {
     fn apply_to(&self, m: &mut Monitor) {
         // Valores imposibles (fichero editado o corrupto): se conserva lo que hay en vivo.
         let refresh_ok = self.refresh.is_finite() && self.refresh > 0.0;
+        // Modeline HDMI ya en uso (~59,93 Hz, ver `modes`): si lo recordado es el mismo modo
+        // (incluido el nominal, 60, que guardaban las versiones anteriores), se conserva.
+        let live = (m.width, m.height, m.refresh_rate);
+        let live_modeline = crate::modes::output_mode(m).starts_with("modeline ");
         // Un modo que el monitor ya no ofrece (con la tolerancia de 119,98 ≈ 120 y de los
         // modelines propios de HDMI) se sustituye por el mejor disponible.
         let offered = m.available_modes.is_empty()
@@ -66,6 +77,12 @@ impl MonitorConf {
             }
         } else if let Some((w, h, hz)) = best_mode(m) {
             (m.width, m.height, m.refresh_rate) = (w, h, hz);
+        }
+        if live_modeline
+            && (m.width, m.height) == (live.0, live.1)
+            && (m.refresh_rate - live.2).abs() < 0.6
+        {
+            m.refresh_rate = live.2;
         }
         if self.scale.is_finite() && self.scale > 0.0 {
             m.scale = self.scale;
@@ -136,13 +153,22 @@ impl Db {
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
-            let dest = p.with_extension(format!("json.corrupt-{ts}"));
+            // Si es un enlace (dotfiles), se copia el destino y el enlace se conserva: `save`
+            // escribirá a través de él (moverlo dejaría el enlace roto y `save` lo
+            // sustituiría por un fichero normal).
+            let target = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+            let dest = target.with_extension(format!("json.corrupt-{ts}"));
             eprintln!(
                 "display00: {} está corrupto; se guarda como {} y se empieza de cero",
                 p.display(),
                 dest.display()
             );
-            return match std::fs::rename(&p, &dest) {
+            let moved = if target == p {
+                std::fs::rename(&p, &dest)
+            } else {
+                std::fs::copy(&target, &dest).map(drop)
+            };
+            return match moved {
                 Ok(()) => Ok(None),
                 Err(e) => Err(format!("No se pudo apartar el fichero corrupto: {e}")),
             };
@@ -856,6 +882,48 @@ mod tests {
         probe.remember(ms);
         let k = key(&physical(ms));
         profile_close(&probe.profiles[&k], &db.profiles[&k])
+    }
+
+    #[test]
+    fn modeline_elegido_en_la_app_se_recuerda_y_se_reaplica_igual() {
+        let tv = ["1920x1080@60.00Hz", "1920x1080@59.94Hz"];
+        let mut chosen = mon("HDMI-A-1", "TV", 1920, 1080, 60.0, 0, &tv);
+        chosen.modeline_ok = true;
+        let applied = crate::modes::output_mode(&chosen);
+        assert!(applied.starts_with("modeline "), "{applied}");
+        // Lo recordado lleva el refresco real del modeline...
+        let conf = MonitorConf::of(&chosen);
+        assert!((conf.refresh - 59.934).abs() < 0.001, "{}", conf.refresh);
+        // ...y el daemon, al reaplicarlo sin permiso para crear modelines, regenera el mismo.
+        let mut later = mon("HDMI-A-1", "TV", 1920, 1080, 60.0, 0, &tv);
+        conf.apply_to(&mut later);
+        assert_eq!(crate::modes::output_mode(&later), applied);
+        // Ya en uso y recordado con el nominal (60, versiones anteriores): se conserva.
+        let old = MonitorConf {
+            refresh: 60.0,
+            ..conf.clone()
+        };
+        let (_, _, running_hz) = crate::modes::parse_modeline(&applied).unwrap();
+        let mut live = mon("HDMI-A-1", "TV", 1920, 1080, running_hz, 0, &tv);
+        old.apply_to(&mut live);
+        assert_eq!(crate::modes::output_mode(&live), applied);
+        // Otro refresco recordado sí lo cambia.
+        let other = MonitorConf {
+            refresh: 50.0,
+            ..conf.clone()
+        };
+        let with50 = [
+            "1920x1080@60.00Hz",
+            "1920x1080@59.94Hz",
+            "1920x1080@50.00Hz",
+        ];
+        let mut live = mon("HDMI-A-1", "TV", 1920, 1080, running_hz, 0, &with50);
+        other.apply_to(&mut live);
+        assert_eq!(live.refresh_rate, 50.0);
+        // Sin elegirlo en la app, el daemon usa el modo anunciado (59,94 o 60).
+        let auto = mon("HDMI-A-1", "TV", 1920, 1080, 59.94, 0, &tv);
+        assert_eq!(MonitorConf::of(&auto).refresh, 59.94);
+        assert_eq!(crate::modes::output_mode(&auto), "1920x1080@59.94");
     }
 
     #[test]

@@ -3,8 +3,11 @@ on:
   push:
     tags: ['v*']
 
-permissions:
-  contents: write
+# Sin permisos por defecto: cada job pide los suyos. El job que ejecuta código de terceros
+# (pnpm install, build.rs, acciones) no ve ningún secreto ni puede escribir en el repositorio;
+# la clave de firma y el token con contents: write solo existen en `publish`, que no ejecuta
+# código del proyecto ni de dependencias.
+permissions: {}
 
 # Solo se publica una release por etiqueta a la vez.
 concurrency:
@@ -12,13 +15,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
     # ubuntu-22.04 (glibc 2.35) fija la glibc mínima de deb/rpm/AppImage/tar.gz. No subir a
     # ubuntu-24.04 sin avisar: dejaría fuera Debian 12 y Ubuntu 22.04. Solo x86_64.
     runs-on: ubuntu-22.04
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Tag matches the app version
         run: |
           # A tag newer than the built version would make every install "update" forever.
@@ -32,16 +39,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev libxdo-dev pkg-config rpm file
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 10
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Puerta antes de publicar: el updater instala cada release en todos los equipos en
+      # minutos, así que la etiqueta no puede saltarse los tests aunque no pasara por main.
+      - name: Tests (gate)
+        run: |
+          pnpm test:ui
+          cargo test --workspace
       - name: Build deb, rpm, AppImage
         run: pnpm tauri build
         env:
@@ -75,6 +90,23 @@ jobs:
           chmod +x "$T/install.sh"
           cp README.md LICENSE "$T/" 2>/dev/null || true
           tar -czf "out/$T.tar.gz" "$T"
+      - name: Smoke test of the packaged binaries
+        run: |
+          # Lo que se publica debe arrancar (librerías resueltas) y declarar la versión de la
+          # etiqueta; si no, el updater instalaría un daemon que no arranca y no se recupera.
+          VERSION="${GITHUB_REF_NAME#v}"
+          S="$(mktemp -d)"
+          tar -xzf "out/display00-${VERSION}-linux-x86_64.tar.gz" -C "$S"
+          dpkg-deb -x out/*.deb "$S/deb"
+          for b in "$S/display00-${VERSION}-linux-x86_64/display00" \
+                   "$S/display00-${VERSION}-linux-x86_64/display00d" \
+                   "$S/deb/usr/bin/display00" "$S/deb/usr/bin/display00d"; do
+            out="$(env -i PATH=/usr/bin:/bin "$b" --version)" \
+              || { echo "::error title=Smoke test::$b no arranca"; exit 1; }
+            echo "$b -> $out"
+            [ "$out" = "$(basename "$b") ${VERSION%%-*}" ] \
+              || { echo "::error title=Smoke test::$b dice '$out', se esperaba $VERSION"; exit 1; }
+          done
       # Paquetes de pacman con los mismos nombres que en AUR (display00 y display00-bin): el
       # temporizador de actualización de Arch instala el del nombre instalado con `pacman -U`.
       # display00-bin sale del mismo PKGBUILD que se publica en AUR (aur.yml); makepkg usa
@@ -99,29 +131,6 @@ jobs:
             done'
           cp "arch/out/display00-${VERSION}-1-x86_64.pkg.tar.zst" \
              "arch/out/display00-bin-${VERSION}-1-x86_64.pkg.tar.zst" out/
-      - name: Checksums
-        run: cd out && sha256sum -- * > SHA256SUMS
-      - name: Sign SHA256SUMS (minisign)
-        env:
-          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
-        run: |
-          if [ -z "$MINISIGN_SECRET_KEY" ]; then
-            echo "::warning title=Unsigned release::MINISIGN_SECRET_KEY is not set: SHA256SUMS.minisig will NOT be published and the auto-updater will refuse this release."
-            exit 0
-          fi
-          # minisign no está en los repos de Ubuntu 22.04: binario oficial fijado por sha256.
-          MS_DIR="$(mktemp -d)"
-          curl -fsSL --proto '=https' -o "$MS_DIR/ms.tar.gz" \
-            https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
-          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  $MS_DIR/ms.tar.gz" | sha256sum -c -
-          tar -xzf "$MS_DIR/ms.tar.gz" -C "$MS_DIR" minisign-linux/x86_64/minisign
-          minisign() { "$MS_DIR/minisign-linux/x86_64/minisign" "$@"; }
-          KEY="$(mktemp)"
-          trap 'rm -rf "$KEY" "$MS_DIR"' EXIT
-          chmod 600 "$KEY"
-          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$KEY"
-          minisign -S -s "$KEY" -m out/SHA256SUMS -x out/SHA256SUMS.minisig \
-            -t "Display00 ${GITHUB_REF_NAME}"
       - name: Release notes from CHANGELOG.md
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -141,27 +150,115 @@ jobs:
             echo "Verifica las descargas con \`SHA256SUMS\` y su firma \`SHA256SUMS.minisig\` (minisign, clave en \`packaging/minisign.pub\`)."
           } >> release-notes.md
           cat release-notes.md
-      - uses: softprops/action-gh-release@v2
+      # Solo para el registro: SHA256SUMS lo recalcula `publish` sobre lo que descarga.
+      - name: Checksums (log)
+        run: cd out && sha256sum -- *
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          files: out/*
-          body_path: release-notes.md
-          # Draft until every asset (incl. SHA256SUMS.minisig) is uploaded: updaters query
-          # /releases/latest, which never lists drafts.
-          draft: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          name: release
+          path: |
+            out/
+            release-notes.md
+          if-no-files-found: error
+          retention-days: 5
+
+  # Firma y publica. No hace checkout ni ejecuta código del proyecto o de dependencias: solo
+  # coreutils, minisign (fijado por sha256) y gh, preinstalados o verificados.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      tarball-hash: ${{ steps.sums.outputs.tarball-hash }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+      - name: Checksums
+        id: sums
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          T="display00-${VERSION}-linux-x86_64.tar.gz"
+          [ -s release-notes.md ] || { echo "::error::falta release-notes.md en el artefacto"; exit 1; }
+          cd out
+          # SHA256SUMS y su firma solo los genera este job; solo se publican ficheros normales.
+          for f in SHA256SUMS SHA256SUMS.minisig; do
+            [ ! -e "$f" ] || { echo "::error::el artefacto de build ya trae $f"; exit 1; }
+          done
+          if [ -n "$(find . -mindepth 1 ! -type f -print -quit)" ]; then
+            echo "::error::el artefacto de build contiene algo que no es un fichero normal"; exit 1
+          fi
+          [ -f "$T" ] || { echo "::error::falta $T en el artefacto"; exit 1; }
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+          echo "tarball-hash=sha256-$(openssl dgst -sha256 -binary "$T" | base64 -w0)" >> "$GITHUB_OUTPUT"
+      - name: Sign SHA256SUMS (minisign)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          if [ -z "$MINISIGN_SECRET_KEY" ]; then
+            echo "::warning title=Unsigned release::MINISIGN_SECRET_KEY is not set: SHA256SUMS.minisig will NOT be published and the auto-updater will refuse this release."
+            exit 0
+          fi
+          # Binario oficial de minisign fijado por sha256.
+          MS_DIR="$(mktemp -d)"
+          curl -fsSL --proto '=https' -o "$MS_DIR/ms.tar.gz" \
+            https://github.com/jedisct1/minisign/releases/download/0.12/minisign-0.12-linux.tar.gz
+          echo "9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73  $MS_DIR/ms.tar.gz" | sha256sum -c -
+          tar -xzf "$MS_DIR/ms.tar.gz" -C "$MS_DIR" minisign-linux/x86_64/minisign
+          minisign() { "$MS_DIR/minisign-linux/x86_64/minisign" "$@"; }
+          KEY="$(mktemp)"
+          trap 'rm -rf "$KEY" "$MS_DIR"' EXIT
+          chmod 600 "$KEY"
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$KEY"
+          minisign -S -s "$KEY" -m out/SHA256SUMS -x out/SHA256SUMS.minisig \
+            -t "Display00 ${GITHUB_REF_NAME}"
+      # Borrador hasta tener todos los assets (incl. SHA256SUMS.minisig): los updaters leen
+      # /releases/latest, que nunca lista borradores.
+      - name: Create draft release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Reintento tras un fallo: se descarta el borrador anterior; una release ya
+          # publicada nunca se toca.
+          if draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$draft" = "true" ]; then
+              gh release delete "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --yes
+            else
+              echo "::error title=Release exists::$GITHUB_REF_NAME ya está publicada"; exit 1
+            fi
+          fi
+          pre=()
+          case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft "${pre[@]}" --title "$GITHUB_REF_NAME" --notes-file release-notes.md \
+            out/*
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false --repo "$GITHUB_REPOSITORY"
-      # Nix: el paquete display00-bin usa el tar.gz de la última release (nix/release.json).
-      # No es parte de la release: si falla (main ha avanzado...), se avisa y se hace a mano.
+
+  # Nix: el paquete display00-bin usa el tar.gz de la última release (nix/release.json).
+  # No es parte de la release: si falla (main ha avanzado...), se avisa y se hace a mano.
+  nix-pin:
+    needs: publish
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Update Nix prebuilt pin (nix/release.json)
-        if: ${{ !contains(github.ref_name, '-') }}
         continue-on-error: true
+        env:
+          HASH: ${{ needs.publish.outputs.tarball-hash }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           T="display00-${VERSION}-linux-x86_64.tar.gz"
-          HASH="sha256-$(openssl dgst -sha256 -binary "out/$T" | base64 -w0)"
+          [[ "$HASH" =~ ^sha256-[A-Za-z0-9+/]{43}=$ ]] || { echo "::error::hash del tar.gz no válido: '$HASH'"; exit 1; }
           git fetch --no-tags origin main
           git checkout -B main origin/main
           printf '{\n  "version": "%s",\n  "url": "https://github.com/%s/releases/download/%s/%s",\n  "hash": "%s"\n}\n' \
@@ -176,8 +273,10 @@ jobs:
   # AUR (display00-bin) con el tar.gz recién publicado. Fuera del trabajo de la release: si
   # falla, la release sigue publicada; se reintenta con Actions → AUR → Run workflow.
   aur:
-    needs: release
+    needs: publish
     if: ${{ !contains(github.ref_name, '-') }}
+    permissions:
+      contents: read
     uses: ./.github/workflows/aur.yml
     with:
       version: ${{ github.ref_name }}

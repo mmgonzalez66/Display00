@@ -25,8 +25,8 @@ static RELAUNCHING: AtomicBool = AtomicBool::new(false);
 /// el lanzador del paquete de Nix (elige la versión actualizada) o el propio binario, sin
 /// el " (deleted)" que añade Linux si fue sustituido.
 fn target() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()) {
-        return Some(p.into());
+    if let Some(p) = update::own_appimage() {
+        return Some(p);
     }
     if let Some(n) = update::nix_self_active() {
         return Some(n.launcher("display00"));

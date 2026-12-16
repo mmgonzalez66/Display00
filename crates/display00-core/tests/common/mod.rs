@@ -61,5 +61,6 @@ pub fn mon(name: &str, desc: &str, w: u32, h: u32, hz: f64, x: i32, modes: &[&st
         mirror_of: "none".into(),
         mirror: None,
         dup_desc: false,
+        modeline_ok: false,
     }
 }

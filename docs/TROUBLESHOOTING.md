@@ -39,7 +39,7 @@ Si la app muestra "Hyprland no está en ejecución", inicia sesión en Hyprland 
 
 Por HDMI, los modos que coinciden con un formato de **televisión** (CTA-861: 1080p, 1440p ultrawide, 4K, 720p... a 24/25/30/50/60/100/120/144/200/240 Hz exactos y sus variantes NTSC) se emiten con **rango de color limitado** (16-235). Muchos monitores lo interpretan como rango completo y el negro sale gris y lavado. Los modos de **PC** (p. ej. 1920x1080 a 119,98 Hz) se emiten con rango completo.
 
-Display00 aplica por HDMI siempre el modo de PC equivalente (±0,6 Hz) si el monitor lo ofrece; si no, genera un modeline CVT con borrado reducido (que no es formato de televisión). Si aun así los colores se ven mal:
+Display00 aplica por HDMI siempre el modo de PC equivalente (±0,6 Hz) si el monitor lo ofrece; si no, al aplicar el modo desde la app genera un modeline CVT con borrado reducido (que no es formato de televisión), con la cuenta atrás por si la pantalla se queda sin señal. La configuración automática no crea modelines nuevos: usa el modo que anuncia la pantalla o el modeline que ya tenías. Si aun así los colores se ven mal:
 
 - Pulsa la **vista previa** y comprueba qué modo se está aplicando.
 - Prueba otra frecuencia en la lista.
@@ -107,7 +107,7 @@ Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/
 - Error de FUSE (`dlopen(): error loading libfuse.so.2`): instala FUSE 2 (`libfuse2` en Debian/Ubuntu, `fuse2` en Arch, `fuse` en Fedora), o ejecuta:
 
   ```sh
-  ./Display00_0.5.8_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.5.9_amd64.AppImage --appimage-extract-and-run
   ```
 
 - Comprueba el permiso de ejecución: `chmod +x Display00_*.AppImage`.

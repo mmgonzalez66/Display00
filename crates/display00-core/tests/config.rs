@@ -67,6 +67,9 @@ fn lua_rule_hdmi_uses_pc_mode_and_modeline() {
     );
     assert!(lua_rule(&x).contains("mode = \"1920x1080@119.98\""));
     x.available_modes.clear();
+    // Sin lista de modos, automático: no se inventa un modeline.
+    assert!(lua_rule(&x).contains("mode = \"1920x1080@120.00\""));
+    x.modeline_ok = true; // elegido en la app
     assert!(lua_rule(&x).contains("mode = \"modeline "));
 }
 
@@ -149,7 +152,7 @@ fn parse_modeline_mode() {
 
 #[test]
 fn modeline_generated_by_rule_is_parsed_back() {
-    let x = mon(
+    let mut x = mon(
         "HDMI-A-1",
         "TV",
         1920,
@@ -158,6 +161,7 @@ fn modeline_generated_by_rule_is_parsed_back() {
         0,
         &["1920x1080@60.00Hz"],
     );
+    x.modeline_ok = true;
     assert!(modes::output_mode(&x).starts_with("modeline"));
     let r = parse_lua_rules(&lua_rule(&x));
     assert_eq!(r.len(), 1);

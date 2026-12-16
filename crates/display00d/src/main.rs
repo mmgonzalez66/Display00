@@ -821,11 +821,7 @@ fn update_now(prompt: bool) -> i32 {
 /// fichero y no lo vería.
 fn single_instance() -> Option<std::fs::File> {
     use std::os::fd::AsRawFd;
-    let dir = std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
-        .map_or_else(service::runtime_dir, |d| d.join("display00"));
+    let dir = state_dir();
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("display00d.lock");
     let file = match std::fs::OpenOptions::new()
@@ -859,12 +855,105 @@ fn single_instance() -> Option<std::fs::File> {
     }
 }
 
+/// Carpeta de estado del daemon (`$XDG_STATE_HOME/display00`).
+fn state_dir() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+        .map_or_else(service::runtime_dir, |d| d.join("display00"))
+}
+
+/// Arranques en esta ventana que delatan un bucle de caídas (systemd reinicia a los 2 s).
+const CRASH_WINDOW: u64 = 600;
+const CRASH_STARTS: usize = 4;
+
+/// Registro de arranques recientes (`s <t>`) y de la última consulta de rescate (`c <t>`).
+/// Devuelve el registro nuevo y si toca consultar ya: el daemon arrancó `CRASH_STARTS`
+/// veces en `CRASH_WINDOW` y no se ha consultado en esa ventana.
+fn crash_loop_check(log: &str, now: u64) -> (String, bool) {
+    let recent = |t: &u64| *t <= now && now - t < CRASH_WINDOW;
+    let field = |tag: &'static str| {
+        log.lines()
+            .filter_map(move |l| l.strip_prefix(tag)?.trim().parse::<u64>().ok())
+            .filter(recent)
+    };
+    let mut starts: Vec<u64> = field("s ").collect();
+    starts.push(now);
+    let checked = field("c ").max();
+    let due = starts.len() >= CRASH_STARTS && checked.is_none();
+    let skip = starts.len().saturating_sub(CRASH_STARTS);
+    let mut out: String = starts[skip..].iter().map(|t| format!("s {t}\n")).collect();
+    if let Some(c) = if due { Some(now) } else { checked } {
+        out.push_str(&format!("c {c}\n"));
+    }
+    (out, due)
+}
+
+/// Una versión que cae al poco de arrancar no llegaría a la primera consulta de
+/// actualizaciones (a los 2 min) y no se corregiría sola: si el daemon se reinicia en
+/// bucle, se busca ya una versión corregida (como mucho una vez cada 10 min).
+fn rescue_crash_loop() {
+    let path = state_dir().join("daemon-starts");
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let (new, due) = crash_loop_check(&old, wall_now());
+    let _ = std::fs::create_dir_all(state_dir());
+    let _ = std::fs::write(&path, new);
+    if due && Settings::load().auto_update && silent_kind() {
+        log("el daemon se ha reiniciado varias veces seguidas: buscando una versión corregida");
+        auto_update_once(&mut None, &mut None);
+    }
+}
+
+/// Variables que `sudo -E` conserva del usuario y que, como root, no hay que usar: lo que
+/// se escribiera ahí (caché y estado de las actualizaciones) quedaría de root y bloquearía
+/// después las del usuario. `owner`: uid del dueño de la ruta de cada variable.
+fn foreign_user_env(uid: u32, owner: impl Fn(&str) -> Option<u32>) -> Vec<&'static str> {
+    if uid != 0 {
+        return Vec::new();
+    }
+    [
+        "HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ]
+    .into_iter()
+    .filter(|v| owner(v).is_some_and(|u| u != 0))
+    .collect()
+}
+
+/// Como root con el entorno de otro usuario (`sudo -E`): se usa el de root.
+fn use_root_env() {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid no tiene precondiciones.
+    let uid = unsafe { libc::getuid() };
+    let owner = |v: &str| {
+        let p = std::env::var_os(v).filter(|p| !p.is_empty())?;
+        std::fs::metadata(p).ok().map(|m| m.uid())
+    };
+    for v in foreign_user_env(uid, owner) {
+        // SAFETY: al principio de `main`, antes de crear ningún hilo.
+        unsafe {
+            if v == "HOME" {
+                std::env::set_var("HOME", "/root");
+            } else {
+                std::env::remove_var(v);
+            }
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |a: &str| args.iter().any(|x| x == a);
     if has("--version") {
         println!("display00d {}", env!("CARGO_PKG_VERSION"));
         return;
+    }
+    if has("--check-update") || has("--system-update") || has("--update-now") {
+        use_root_env();
     }
     if has("--check-update") {
         match update::check_now() {
@@ -886,18 +975,68 @@ fn main() {
     service::write_pid_file();
     watch_binary_replaced();
     watch_updates();
+    rescue_crash_loop();
     let mut inhibitor = Inhibitor {
         child: None,
         warned: false,
     };
     loop {
+        let started = Instant::now();
         run_session(wait_for_hyprland(), &mut inhibitor);
+        // Si el socket de eventos se cierra nada más abrirse, no reconectar en bucle.
+        if started.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_secs(2));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sudo_e_no_escribe_en_el_home_del_usuario() {
+        let owner = |v: &str| match v {
+            "HOME" | "XDG_CACHE_HOME" => Some(1000),
+            "XDG_STATE_HOME" => Some(0),
+            _ => None,
+        };
+        assert_eq!(foreign_user_env(0, owner), ["HOME", "XDG_CACHE_HOME"]);
+        // Como usuario normal no se toca nada.
+        assert!(foreign_user_env(1000, owner).is_empty());
+        // Root con su propio entorno (temporizador de sistema, sudo sin -E): nada.
+        assert!(foreign_user_env(0, |_| Some(0)).is_empty());
+    }
+
+    #[test]
+    fn bucle_de_caidas() {
+        // Arranques normales: no se consulta.
+        let (log, due) = crash_loop_check("", 10_000);
+        assert!(!due);
+        let (log, due) = crash_loop_check(&log, 10_002);
+        let (log, due2) = crash_loop_check(&log, 10_004);
+        assert!(!due && !due2);
+        // Cuarto arranque en 10 min: se consulta una vez...
+        let (log, due) = crash_loop_check(&log, 10_006);
+        assert!(due, "{log}");
+        // ...y no en cada reinicio siguiente de la ventana.
+        let (log, due) = crash_loop_check(&log, 10_008);
+        assert!(!due, "{log}");
+        assert_eq!(
+            log.lines().filter(|l| l.starts_with("s ")).count(),
+            CRASH_STARTS
+        );
+        // Pasada la ventana, si sigue cayendo, se vuelve a consultar.
+        let (log, due) = crash_loop_check(&log, 10_006 + CRASH_WINDOW);
+        assert!(!due, "{log}"); // los arranques viejos ya no cuentan
+        let (log, _) = crash_loop_check(&log, 10_006 + CRASH_WINDOW + 2);
+        let (log, _) = crash_loop_check(&log, 10_006 + CRASH_WINDOW + 4);
+        let (_, due) = crash_loop_check(&log, 10_006 + CRASH_WINDOW + 6);
+        assert!(due);
+        // Basura o marcas del futuro (reloj atrasado) no cuentan.
+        let (_, due) = crash_loop_check("s x\ns 99999\nc 99999\nfoo\n", 50_000);
+        assert!(!due);
+    }
 
     #[test]
     fn eventos_que_interesan() {

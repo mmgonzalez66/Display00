@@ -155,8 +155,8 @@ fn keyword_hdmi_120_maps_to_119_98() {
 }
 
 #[test]
-fn keyword_hdmi_60_becomes_modeline() {
-    let m = mon(
+fn keyword_hdmi_60_becomes_modeline_only_when_chosen_in_the_app() {
+    let mut m = mon(
         "HDMI-A-1",
         "TV",
         1920,
@@ -165,9 +165,16 @@ fn keyword_hdmi_60_becomes_modeline() {
         0,
         &["1920x1080@60.00Hz"],
     );
+    // Camino automático: el modo de televisión anunciado, sin modeline nuevo.
+    assert!(classic_keyword(&m).starts_with("desc:TV,1920x1080@60.00,"));
+    m.modeline_ok = true;
     let k = classic_keyword(&m);
     assert!(k.starts_with("desc:TV,modeline "), "{k}");
     assert!(k.ends_with(",0x0,1.0,transform,0,vrr,0"), "{k}");
+    // Ya en uso (Hyprland informa ~59,93, que no está en la lista): se conserva.
+    m.modeline_ok = false;
+    m.refresh_rate = 59.93;
+    assert!(classic_keyword(&m).starts_with("desc:TV,modeline "));
 }
 
 #[test]

@@ -69,8 +69,9 @@ fn lua_scale_is_written_without_float_noise() {
 
 #[test]
 fn lua_roundtrip_modeline_on_hdmi() {
-    // 1080p60 en HDMI sin equivalente de PC: se escribe un modeline.
-    let v = m("HDMI-A-1", "TV B", 1920, 1080, 60.0, 0, 0);
+    // 1080p60 en HDMI sin equivalente de PC, elegido en la app: se escribe un modeline.
+    let mut v = m("HDMI-A-1", "TV B", 1920, 1080, 60.0, 0, 0);
+    v.modeline_ok = true;
     let rule = lua_rule(&v);
     assert!(rule.contains("modeline"), "{rule}");
     let conf = parse_one(&v);

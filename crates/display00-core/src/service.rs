@@ -371,7 +371,7 @@ fn install_binary(source: &Path) -> Result<(PathBuf, bool), String> {
     let bin = installed_binary();
     std::fs::create_dir_all(bin.parent().unwrap()).map_err(|e| e.to_string())?;
     // El daemon no hereda `$APPIMAGE`: se recuerda de qué AppImage viene para actualizarlo.
-    if let Some(app) = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()) {
+    if let Some(app) = crate::update::own_appimage() {
         let _ = write_if_changed(&appimage_marker(), &app.to_string_lossy());
     }
     let new_bytes =

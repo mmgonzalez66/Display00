@@ -46,7 +46,10 @@ fn hdmi_tv_maps_to_pc_equivalent() {
 
 #[test]
 fn hdmi_tv_without_equivalent_uses_cvt_modeline() {
-    let m = hdmi("HDMI-A-1", 60.0, &["1920x1080@60.00Hz"]);
+    let mut m = hdmi("HDMI-A-1", 60.0, &["1920x1080@60.00Hz"]);
+    // Automático: el modo de televisión anunciado, sin modeline nuevo.
+    assert_eq!(output_mode(&m), "1920x1080@60.00");
+    m.modeline_ok = true; // elegido en la app (con reversión)
     let out = output_mode(&m);
     assert_eq!(
         out,
@@ -60,11 +63,12 @@ fn hdmi_tv_without_equivalent_uses_cvt_modeline() {
 #[test]
 fn hdmi_equivalent_must_be_within_tolerance_and_same_resolution() {
     // Mismo refresco pero otra resolución: no cuenta.
-    let m = hdmi(
+    let mut m = hdmi(
         "HDMI-A-1",
         60.0,
         &["1280x720@59.80Hz", "1920x1080@60.00Hz", "1920x1080@61.00Hz"],
     );
+    m.modeline_ok = true;
     assert!(output_mode(&m).starts_with("modeline "));
 }
 

@@ -95,12 +95,15 @@ CRON_FILE=/etc/cron.d/display00
 install_updater() {
   local exe="$PREFIX/bin/display00d"
   if have systemctl && [[ -f $UPDATE_UNIT_DIR/display00-update.service ]]; then
+    # Al actualizar se respeta si el administrador desactivó el temporizador.
+    local fresh=1
+    [[ -f $SYS_UNIT_DIR/display00-update.timer ]] && fresh=0
     sed "s|/usr/bin/display00d|$exe|g" "$UPDATE_UNIT_DIR/display00-update.service" \
       | $SUDO tee "$SYS_UNIT_DIR/display00-update.service" >/dev/null
     $SUDO install -m644 "$UPDATE_UNIT_DIR/display00-update.timer" "$SYS_UNIT_DIR/display00-update.timer"
     if [[ -d /run/systemd/system ]]; then
       as_root systemctl daemon-reload || true
-      as_root systemctl enable --now display00-update.timer || true
+      if ((fresh)); then as_root systemctl enable --now display00-update.timer || true; fi
     fi
   elif [[ -d /etc/cron.d ]]; then
     printf '%s\n' "# Display00: instala las versiones nuevas (install.sh --system)" \
@@ -112,7 +115,8 @@ install_updater() {
   fi
 }
 uninstall_updater() {
-  if have systemctl; then
+  # Solo el temporizador propio (/etc): el de un paquete deb/rpm/pacman se llama igual.
+  if have systemctl && [[ -f $SYS_UNIT_DIR/display00-update.timer ]]; then
     as_root systemctl disable --now display00-update.timer 2>/dev/null || true
   fi
   $SUDO rm -f "$SYS_UNIT_DIR/display00-update.service" "$SYS_UNIT_DIR/display00-update.timer" "$CRON_FILE"
@@ -146,7 +150,17 @@ uninstall() {
     # Solo con las dos marcas: sin la de cierre, sed borraría hasta el final del fichero.
     [[ -f $f ]] && grep -q '>>> display00d: arranque con Hyprland' "$f" && grep -q '<<< display00d' "$f" || continue
     f=$(readlink -f "$f")
-    sed -i '/>>> display00d: arranque con Hyprland/,/<<< display00d/d' "$f" || true
+    # Solo se borra un bloque abierto y luego cerrado; si el cierre falta tras la apertura
+    # (bloque editado a mano), esas líneas se conservan en vez de borrar hasta el final.
+    awk '
+      /<<< display00d/ && open { open = 0; buf = ""; next }
+      />>> display00d: arranque con Hyprland/ { if (open) printf "%s", buf; open = 1; buf = $0 "\n"; next }
+      open { buf = buf $0 "\n"; next }
+      { print }
+      END { if (open) printf "%s", buf }
+    ' "$f" >"$f.display00-tmp" && chmod --reference="$f" "$f.display00-tmp" \
+      && mv -f "$f.display00-tmp" "$f"
+    rm -f "$f.display00-tmp"
   done
   rm -f "$HOME/.local/share/display00/hyprland-autostart"
   rm -f "$HOME/.local/share/display00/display00d" "$HOME/.local/share/display00/display00d.new" \
