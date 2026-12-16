@@ -24,7 +24,7 @@ Los binarios de la release (`.deb`, `.rpm`, AppImage y tar.gz) se compilan en Ub
 | Debian 12+, Ubuntu 22.04+, Pop!_OS, Mint 21+ | sí |
 | Fedora, Nobara | sí (`.rpm`) |
 | openSUSE Tumbleweed / Leap 15.6+ | sí (`.rpm`; antes de 0.4.8 fallaba por el nombre de la dependencia: usa AppImage / tar.gz) |
-| Arch, Manjaro, EndeavourOS, CachyOS, Artix | AUR (`display00-bin`) / `makepkg` (también AppImage y tar.gz) |
+| Arch, Manjaro, EndeavourOS, CachyOS, Artix | AUR / `makepkg` (también AppImage y tar.gz) |
 | NixOS / Nix | flake (x86_64 y aarch64) |
 | Void (glibc), Gentoo | AppImage / tar.gz / `install.sh` |
 | Debian 11, RHEL/Alma/Rocky 9 y anteriores (glibc < 2.35) | no: compila desde el código |
@@ -185,15 +185,14 @@ cp PKGBUILD-git PKGBUILD   # en una carpeta de trabajo limpia
 makepkg -si
 ```
 
-**AUR**: lo más rápido es [`display00-bin`](https://aur.archlinux.org/packages/display00-bin), los binarios firmados de la release (no compila nada, x86_64):
+**AUR** (puede que el paquete aún no esté publicado; si el comando no lo encuentra, usa `makepkg`):
 
 ```sh
-yay -S display00-bin    # binario precompilado (recomendado)
+yay -S display00        # versión estable
+yay -S display00-git    # última versión del repositorio
 # o con paru:
-paru -S display00-bin
+paru -S display00
 ```
-
-`display00-bin` se publica en AUR automáticamente con cada release. Para compilar desde el código usa el `PKGBUILD` de arriba (`display00`) o `PKGBUILD-git` (`display00-git`); los tres se excluyen entre sí.
 
 Dependencias en tiempo de ejecución: `webkit2gtk-4.1`, `gtk3`, `glib2`. Opcionales: `hyprland`, `hyprlock` (bloqueo del modo tapa), `systemd` (servicio de usuario; en Artix u otras bases sin systemd se usa el autoarranque XDG, ver [Sin systemd](#sin-systemd-void-artix-gentoo)), `polkit` (instalar actualizaciones desde la app). El paquete instala `/usr/bin/display00`.
 
@@ -423,8 +422,7 @@ Si instalaste con el flake de NixOS o Home Manager, el servicio ya viene definid
 | Método | Cómo |
 |---|---|
 | `.deb` / `.rpm` | descarga la nueva versión e instálala igual (`sudo apt install ./nuevo.deb`, `sudo dnf install ./nuevo.rpm`) |
-| AUR (`display00-bin`) | se actualiza sola; también con `yay -Syu` |
-| makepkg | repite `git pull && makepkg -si` en `packaging/arch` |
+| AUR / makepkg | `yay -Syu` o repite `git pull && makepkg -si` en `packaging/arch` |
 | Nix | `nix flake update display00` y reconstruye |
 | Cualquiera | `display00d --update-now` busca e instala la última versión ahora (pide permisos si hacen falta) |
 | AppImage | se actualiza sola (ver [Actualizaciones automáticas](#actualizaciones-automáticas)); a mano, descarga el nuevo archivo: la app reemplaza la copia de `~/.local/share/display00/display00d` si cambió |
@@ -438,7 +436,7 @@ Cada versión publicada en GitHub va **firmada con minisign** (`SHA256SUMS` + `S
 
 | Instalación | Actualización |
 |---|---|
-| `.deb` / `.rpm` / AUR (`display00-bin`) / `makepkg` (`display00`) / `install.sh --system` | un temporizador del sistema, `display00-update.timer` (root), comprueba cada 6 h e instala solo (Arch: el `.pkg.tar.zst` firmado de la release con el mismo nombre de paquete, con `pacman -U`); se omite si **cualquier** usuario tiene desactivado «Actualizar automáticamente». `install.sh --system` sin systemd usa una tarea de cron (`/etc/cron.d/display00`) |
+| `.deb` / `.rpm` / AUR (`display00`) / `install.sh --system` | un temporizador del sistema, `display00-update.timer` (root), comprueba cada 6 h e instala solo (AUR: el `.pkg.tar.zst` firmado de la release, con `pacman -U`); se omite si **cualquier** usuario tiene desactivado «Actualizar automáticamente». `install.sh --system` sin systemd usa una tarea de cron (`/etc/cron.d/display00`) |
 | AppImage / `install.sh` (usuario) | el propio servicio `display00d` mira cada minuto si hay versión nueva (sin gastar el cupo de la API de GitHub) y la instala en segundo plano en cuanto se publica |
 | Nix (`autoUpdate`, por defecto) | igual que el AppImage: el servicio la instala en `~/.local/share/display00/nix` y el paquete la usa sin reconstruir |
 | Nix con `autoUpdate = false`, aarch64 | `nix flake update` y reconstruir |
@@ -459,7 +457,7 @@ Requisitos y límites:
 
 - Se necesita `curl` (o `wget`); respetan `https_proxy`. El temporizador de root no hereda tu entorno: para un proxy usa `sudo systemctl edit display00-update.service` y añade `Environment=https_proxy=http://proxy:3128`.
 - Si GitHub limita las consultas (HTTP 403/429) la app lo indica y reintenta a los 15 min.
-- La primera versión que se actualiza sola en AUR, en Nix y en `install.sh --system` es la 0.5.6: desde una anterior, actualiza esa vez a mano. `display00-bin` se actualiza solo desde la 0.5.7; la 0.5.6 de `display00-bin` se actualiza con `yay -Syu`.
+- La primera versión que se actualiza sola en AUR, en Nix y en `install.sh --system` es la 0.5.6: desde una anterior, actualiza esa vez a mano.
 - Desde la app, `.deb`/`.rpm`/AUR piden permisos con `pkexec`: hace falta `polkit` y un agente de autenticación en la sesión (si no, actualiza a mano o espera al temporizador).
 - No se instala nada si la glibc del sistema es < 2.35, en arquitecturas distintas de x86_64 ni en musl.
 

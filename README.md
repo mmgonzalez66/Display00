@@ -79,7 +79,7 @@ Todo funciona en local: sin cuentas, sin red, sin telemetría.
 |---|---|---|
 | Debian 12+, Ubuntu 22.04+, Kali, Pop!_OS, Mint | `.deb` | compilado en Ubuntu 22.04: necesita glibc ≥ 2.35 y x86_64 |
 | Fedora, Nobara, openSUSE Tumbleweed | `.rpm` | idem (dependencias por soname, valen en ambas) |
-| Arch, Manjaro, EndeavourOS, CachyOS | AUR: `yay -S display00-bin` | binario precompilado, se publica en AUR con cada release; también `makepkg` desde el código |
+| Arch, Manjaro, EndeavourOS, CachyOS | AUR / `makepkg` | el paquete AUR puede no estar publicado aún |
 | NixOS / Nix | flake | módulos NixOS y Home Manager, binario precompilado (`prebuilt = true`); se actualiza sola (`autoUpdate`, x86_64) |
 | Cualquiera | AppImage, tar.gz, `install.sh` | |
 | Void, Artix, Gentoo (sin systemd) | AppImage / tar.gz / `install.sh` | sin systemd: [autoarranque XDG](docs/INSTALL.md#sin-systemd-void-artix-gentoo) y una línea en la config de Hyprland |
