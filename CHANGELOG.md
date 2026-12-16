@@ -3,6 +3,32 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.5.6] - 2026-12-16
+
+### Seguridad
+
+- Al cerrar la tapa la sesión vuelve a bloquearse de verdad. El servicio arranca antes que Hyprland y no recibía `WAYLAND_DISPLAY`, así que hyprlock se cerraba al instante ("Couldn't connect to a wayland compositor") y la sesión quedaba sin bloquear. Ahora el bloqueador recibe el entorno de la sesión de Hyprland.
+- Actualizaciones de paquetes deb/rpm y de instalaciones de sistema: el paquete ya verificado se copia como administrador a una carpeta propia y se vuelve a comprobar allí antes de instalarlo (sin seguir enlaces y con tamaño máximo), para que ningún otro programa pueda cambiarlo entre la comprobación y la instalación.
+- Las descargas solo aceptan direcciones `https://`.
+- Sin `XDG_RUNTIME_DIR`, el pid, la marca de cambio pendiente y el socket de la interfaz ya no van a `/tmp` (compartido), sino a una carpeta privada (`~/.local/state/display00/run`).
+- Los enlaces del proyecto apuntan al repositorio actual (`mmgonzalez66/Display00`), también el origen del PKGBUILD.
+
+### Mejoras
+
+- **Se actualiza sola en todas las instalaciones**, aunque nunca abras la app:
+  - **NixOS / Nix** (x86_64): el servicio instala cada versión firmada en `~/.local/share/display00/nix`, preparada para las librerías de tu sistema, y el paquete la usa sin `nixos-rebuild`. Si un rebuild trae una versión igual o más nueva, o cambia las librerías, se vuelve a la de la store. Se desactiva con `programs.display00.autoUpdate = false`.
+  - **Arch / AUR** (`display00`): cada release publica un `.pkg.tar.zst` firmado y un temporizador de root lo instala con `pacman -U`. `display00-git` sigue actualizándose desde git.
+  - **`install.sh --system`** (/usr/local): instala el mismo temporizador de root, o una tarea de cron si no hay systemd.
+  - Nuevo `display00d --update-now` para buscar e instalar la última versión desde una terminal.
+- Los paquetes `.deb` y `.rpm` dependen de `curl` (o `wget`): en una Debian o Ubuntu mínima sin ellos, las actualizaciones automáticas no podían descargar nada.
+- NixOS y Nix: nuevo paquete precompilado `display00-bin` (el tar.gz firmado de la última release, sin compilar Rust ni pnpm) y opción `programs.display00.prebuilt = true` en los módulos de NixOS y Home Manager. Se mantiene al día solo al publicar cada versión (#1).
+
+### Correcciones
+
+- Si desactivas el temporizador de actualización (`systemctl disable display00-update.timer`), actualizar el paquete ya no lo vuelve a activar.
+- El paquete de Nix vuelve a compilar: el hash de las dependencias pnpm estaba desactualizado desde la 0.5.1 (#4, gracias a Martín). Un nuevo CI de Nix lo comprueba en cada cambio de dependencias para que no se repita.
+- Paquete de Nix: la entrada de escritorio ya se instala con la ruta completa del programa (el ajuste fallaba por un error de sintaxis y rompía la compilación) (#1).
+
 ## [0.5.5] - 2026-12-15
 
 ### Mejoras

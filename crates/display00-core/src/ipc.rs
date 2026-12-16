@@ -183,6 +183,14 @@ fn batch_error(out: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Socket de Wayland de la instancia: `hyprland.lock` lleva el pid en la primera línea y
+/// el nombre del socket (`wayland-1`) en la segunda.
+fn wayland_from_lock(text: &str) -> Option<String> {
+    let name = text.lines().nth(1)?.trim();
+    (!name.is_empty() && !name.contains('/') && !name.chars().any(char::is_control))
+        .then(|| name.to_owned())
+}
+
 /// Extrae `major.minor` de una etiqueta como `v0.55.1` o `0.34.0-rc1`.
 fn parse_minor(tag: &str) -> Option<(u32, u32)> {
     let mut it = tag.trim().trim_start_matches('v').split('.');
@@ -258,6 +266,26 @@ impl Hyprland {
             // Versión desconocida (Hyprland sin responder): Lua, pero sin fijarlo.
             None => Flavor::Lua,
         }
+    }
+
+    /// Entorno para los programas que lanzamos y deben hablar con esta sesión (el
+    /// bloqueador). El servicio suele arrancar antes que Hyprland y no hereda
+    /// `WAYLAND_DISPLAY`: sin ella hyprlock aborta ("Couldn't connect to a wayland
+    /// compositor") y la sesión se queda sin bloquear.
+    pub fn session_env(&self) -> Vec<(&'static str, String)> {
+        let mut env = vec![("HYPRLAND_INSTANCE_SIGNATURE", self.signature.clone())];
+        let wayland = std::fs::read_to_string(self.dir.join("hyprland.lock"))
+            .ok()
+            .and_then(|t| wayland_from_lock(&t))
+            .or_else(|| {
+                std::env::var("WAYLAND_DISPLAY")
+                    .ok()
+                    .filter(|v| !v.is_empty())
+            });
+        if let Some(w) = wayland {
+            env.push(("WAYLAND_DISPLAY", w));
+        }
+        env
     }
 
     pub fn alive(&self) -> bool {
@@ -411,6 +439,32 @@ mod tests {
         assert_eq!(lines.len(), 3, "{lines:?}");
         assert_eq!(lines[0], "monitoradded>>DP-1");
         assert_eq!(lines[2], "monitorremoved>>DP-1");
+    }
+
+    #[test]
+    fn socket_wayland_desde_hyprland_lock() {
+        assert_eq!(
+            wayland_from_lock("886\nwayland-1\n").as_deref(),
+            Some("wayland-1")
+        );
+        assert_eq!(wayland_from_lock("886\n"), None); // Hyprland antiguo: solo el pid
+        assert_eq!(wayland_from_lock("886\n../x\n"), None);
+        assert_eq!(wayland_from_lock(""), None);
+    }
+
+    #[test]
+    fn el_entorno_de_sesion_incluye_wayland_display() {
+        let dir = tmp("lock");
+        std::fs::write(dir.join("hyprland.lock"), "1234\nwayland-7\n").unwrap();
+        let h = Hyprland {
+            dir: dir.clone(),
+            signature: "sig".into(),
+            flavor: Arc::default(),
+        };
+        let env = h.session_env();
+        assert!(env.contains(&("HYPRLAND_INSTANCE_SIGNATURE", "sig".into())));
+        assert!(env.contains(&("WAYLAND_DISPLAY", "wayland-7".into())));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn tmp(name: &str) -> PathBuf {

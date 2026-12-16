@@ -344,7 +344,7 @@ async fn complete_onboarding() -> Result<(), String> {
     Settings::load().save()
 }
 
-const REPO_URL: &str = "https://github.com/marioxdlolhola/Display00";
+const REPO_URL: &str = "https://github.com/mmgonzalez66/Display00";
 
 /// Abre el repositorio en el navegador: la webview no abre enlaces `target="_blank"`.
 /// Solo esta URL fija (la interfaz no puede pedir abrir otra cosa).
@@ -675,11 +675,7 @@ pub fn run() {
 }
 
 fn instance_socket() -> std::path::PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .filter(|v| !v.is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("display00-gui.sock")
+    display00_core::service::runtime_dir().join("display00-gui.sock")
 }
 
 /// ¿Hay ya otra instancia? Si la hay, se le avisa para que enfoque su ventana.

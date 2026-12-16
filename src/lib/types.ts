@@ -55,7 +55,7 @@ export interface Settings {
   autoUpdate: boolean;
 }
 
-export type UpdateKind = "deb" | "rpm" | "appImage" | "local" | "pacman" | "nix" | "dev";
+export type UpdateKind = "deb" | "rpm" | "appImage" | "local" | "pacman" | "nix" | "nixSelf" | "dev";
 
 export interface UpdateStatus {
   current: string;

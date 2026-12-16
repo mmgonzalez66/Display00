@@ -39,7 +39,7 @@ flake.nix                 Paquete Nix, módulos NixOS y Home Manager
 | `~/.config/display00/settings.json` | `lidMode`, `autoConfigure`, `lockOnLidClose`, `lockCommand` (el daemon lo relee al cambiar mtime/tamaño) |
 | `~/.config/display00/monitors.json` | configuración por monitor (EDID) y perfiles por combinación |
 | `~/.local/state/display00/clamshell.json` | estado del modo tapa (pantalla interna guardada, qué desactivamos nosotros, espejos pendientes) |
-| `$XDG_RUNTIME_DIR/display00d.pid` (o `/tmp/display00d-<uid>.pid`) | pid del daemon en modo sin systemd |
+| `$XDG_RUNTIME_DIR/display00d.pid` (o `~/.local/state/display00/run/display00d.pid`) | pid del daemon en modo sin systemd |
 
 Todas las escrituras se hacen con fichero temporal + `rename`. Se respetan `XDG_CONFIG_HOME` y `XDG_STATE_HOME`.
 
@@ -52,7 +52,7 @@ Todas las escrituras se hacen con fichero temporal + `rename`. Se respetan `XDG_
 Requisitos: Rust ≥ 1.88, Node ≥ 20, pnpm 10 y las dependencias de Tauri (`webkit2gtk-4.1`, `gtk3`...). Con Nix: `nix develop`.
 
 ```sh
-git clone https://github.com/marioxdlolhola/Display00 && cd Display00
+git clone https://github.com/mmgonzalez66/Display00 && cd Display00
 pnpm install
 pnpm tauri dev        # compila display00d y arranca Vite + la app
 ```

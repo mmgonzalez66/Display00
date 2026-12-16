@@ -33,6 +33,7 @@ if [[ -x $HERE/display00 && -x $HERE/display00d ]]; then
   ROOT="$HERE"
   BIN_DIR="$HERE"
   UNIT_SRC="$HERE/display00d.service"
+  UPDATE_UNIT_DIR="$HERE"
   DESKTOP_SRC="$HERE/display00.desktop"
   SVG_SRC="$HERE/icons/display00.svg"
   ICON_DIR="$HERE/icons"
@@ -40,6 +41,7 @@ else
   ROOT="$(cd "$HERE/.." && pwd)"
   BIN_DIR="$ROOT/target/release"
   UNIT_SRC="$ROOT/packaging/systemd/display00d.service"
+  UPDATE_UNIT_DIR="$ROOT/packaging/systemd"
   DESKTOP_SRC="$ROOT/packaging/display00.desktop"
   SVG_SRC="$ROOT/assets/logo.svg"
   ICON_DIR="$ROOT/src-tauri/icons"
@@ -86,6 +88,37 @@ as_root() { if ((EUID == 0)); then "$@"; elif command -v sudo >/dev/null 2>&1; t
 
 ICON_SIZES=(32 64 128)
 
+# --system: actualizador de root (como los paquetes deb/rpm/pacman), así se actualiza
+# aunque nadie abra la app. systemd: temporizador; sin systemd: tarea de cron.
+SYS_UNIT_DIR=/etc/systemd/system
+CRON_FILE=/etc/cron.d/display00
+install_updater() {
+  local exe="$PREFIX/bin/display00d"
+  if have systemctl && [[ -f $UPDATE_UNIT_DIR/display00-update.service ]]; then
+    sed "s|/usr/bin/display00d|$exe|g" "$UPDATE_UNIT_DIR/display00-update.service" \
+      | $SUDO tee "$SYS_UNIT_DIR/display00-update.service" >/dev/null
+    $SUDO install -m644 "$UPDATE_UNIT_DIR/display00-update.timer" "$SYS_UNIT_DIR/display00-update.timer"
+    if [[ -d /run/systemd/system ]]; then
+      as_root systemctl daemon-reload || true
+      as_root systemctl enable --now display00-update.timer || true
+    fi
+  elif [[ -d /etc/cron.d ]]; then
+    printf '%s\n' "# Display00: instala las versiones nuevas (install.sh --system)" \
+      "37 */6 * * * root XDG_STATE_HOME=/var/lib XDG_CACHE_HOME=/var/cache $exe --system-update >/dev/null 2>&1" \
+      | $SUDO tee "$CRON_FILE" >/dev/null
+    $SUDO chmod 644 "$CRON_FILE"
+  else
+    say "AVISO: sin systemd ni cron no hay actualización automática de sistema. Actualiza desde la app o instala sin --system."
+  fi
+}
+uninstall_updater() {
+  if have systemctl; then
+    as_root systemctl disable --now display00-update.timer 2>/dev/null || true
+  fi
+  $SUDO rm -f "$SYS_UNIT_DIR/display00-update.service" "$SYS_UNIT_DIR/display00-update.timer" "$CRON_FILE"
+  if have systemctl && [[ -d /run/systemd/system ]]; then as_root systemctl daemon-reload 2>/dev/null || true; fi
+}
+
 uninstall() {
   say "Desinstalando Display00 de $PREFIX"
   if have systemctl; then
@@ -94,10 +127,11 @@ uninstall() {
   fi
   rm -f "$USER_AUTOSTART"
   ((SYSTEM)) && $SUDO rm -f "$AUTOSTART"
+  ((SYSTEM)) && uninstall_updater
   # Daemon arrancado sin systemd (fichero de pid) o copiado por la app.
   local pidf pid
   if [[ -n ${XDG_RUNTIME_DIR:-} ]]; then pidf="$XDG_RUNTIME_DIR/display00d.pid"
-  else pidf="${TMPDIR:-/tmp}/display00d-$(id -u).pid"; fi
+  else pidf="${XDG_STATE_HOME:-$HOME/.local/state}/display00/run/display00d.pid"; fi
   if [[ -r $pidf ]] && pid=$(<"$pidf") && [[ $pid =~ ^[0-9]+$ ]] \
      && [[ $(cat "/proc/$pid/comm" 2>/dev/null) == display00d ]]; then
     kill "$pid" 2>/dev/null || true
@@ -353,6 +387,7 @@ if have systemctl; then write_unit; fi
 have gtk-update-icon-cache && $SUDO gtk-update-icon-cache -qtf "$PREFIX/share/icons/hicolor" 2>/dev/null || true
 have update-desktop-database && $SUDO update-desktop-database -q "$PREFIX/share/applications" 2>/dev/null || true
 echo local | $SUDO tee "$MARKER_DIR/install-kind" >/dev/null
+((SYSTEM)) && install_updater
 check_runtime_deps
 
 enable_service() {

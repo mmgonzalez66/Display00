@@ -5,15 +5,16 @@ export const KIND_LABEL: Record<UpdateKind, string> = {
   rpm: "Paquete .rpm",
   appImage: "AppImage",
   local: "Instalación local",
-  pacman: "AUR-pacman",
+  pacman: "Paquete de pacman",
   nix: "Nix",
+  nixSelf: "Nix",
   dev: "Compilado desde el código",
 };
 
 export const kindLabel = (k: UpdateKind) => KIND_LABEL[k] ?? k;
 
 /** Tipos cuyas actualizaciones las gestiona el gestor de paquetes (no se puede alternar ni instalar desde aquí). */
-export const isManualKind = (k: UpdateKind) => k === "pacman" || k === "nix" || k === "dev";
+export const isManualKind = (k: UpdateKind) => k === "nix" || k === "dev";
 
 /** "hace 2 h" a partir de segundos Unix. */
 export function relativeTime(ts: number | null, nowMs: number = Date.now()): string {
@@ -33,10 +34,10 @@ export function autoExplanation(kind: UpdateKind): string {
   switch (kind) {
     case "deb":
     case "rpm":
-      return "El sistema instala las nuevas versiones cada pocas horas.";
     case "pacman":
+      return "El sistema instala las nuevas versiones cada pocas horas.";
     case "nix":
-      return "Las actualizaciones se gestionan desde el gestor de paquetes.";
+      return "Las actualizaciones se gestionan desde Nix (nixos-rebuild).";
     case "dev":
       return "Es una compilación de desarrollo: no se actualiza sola.";
     default:

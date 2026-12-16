@@ -1,10 +1,10 @@
 # Maintainer: marioxdlolhola
 pkgname=display00
-pkgver=0.5.5
+pkgver=0.5.6
 pkgrel=1
 pkgdesc='Display settings manager for Hyprland (GUI + monitor/lid daemon)'
 arch=('x86_64' 'aarch64')
-url='https://github.com/marioxdlolhola/Display00'
+url='https://github.com/mmgonzalez66/Display00'
 license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'glib2')
 makedepends=('rust' 'cargo' 'nodejs' 'pnpm')
@@ -39,6 +39,11 @@ package() {
   install -Dm755 target/release/display00d "$pkgdir/usr/bin/display00d"
   install -Dm644 packaging/systemd/display00d.service \
     "$pkgdir/usr/lib/systemd/user/display00d.service"
+  # Temporizador de root que instala las versiones nuevas (display00.install lo activa).
+  install -Dm644 packaging/systemd/display00-update.service \
+    "$pkgdir/usr/lib/systemd/system/display00-update.service"
+  install -Dm644 packaging/systemd/display00-update.timer \
+    "$pkgdir/usr/lib/systemd/system/display00-update.timer"
   install -Dm644 packaging/display00.desktop \
     "$pkgdir/usr/share/applications/display00.desktop"
   install -Dm644 assets/logo.svg \

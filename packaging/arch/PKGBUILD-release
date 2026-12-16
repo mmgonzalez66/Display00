@@ -1,0 +1,37 @@
+# Maintainer: marioxdlolhola
+# Paquete binario de cada release, generado por el CI (.github/workflows/release.yml) a
+# partir del tar.gz que se acaba de compilar. Se llama igual que el de AUR (display00):
+# el temporizador de actualización lo instala encima con `pacman -U`.
+pkgname=display00
+pkgver=0.5.6
+pkgrel=1
+pkgdesc='Display settings manager for Hyprland (GUI + monitor/lid daemon)'
+arch=('x86_64')
+url='https://github.com/mmgonzalez66/Display00'
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'curl')
+optdepends=('hyprland: the compositor this app manages'
+            'polkit: lets the app install updates on demand'
+            'hyprlock: lock screen used by lid mode')
+options=('!strip' '!debug')
+install=display00.install
+source=("display00-$pkgver-linux-x86_64.tar.gz")
+# El tar.gz lo produce el mismo trabajo del CI; su sha256 va a SHA256SUMS (firmado).
+sha256sums=('SKIP')
+
+package() {
+  cd "display00-$pkgver-linux-x86_64"
+  install -Dm755 display00 "$pkgdir/usr/bin/display00"
+  install -Dm755 display00d "$pkgdir/usr/bin/display00d"
+  install -Dm644 display00d.service "$pkgdir/usr/lib/systemd/user/display00d.service"
+  install -Dm644 display00-update.service "$pkgdir/usr/lib/systemd/system/display00-update.service"
+  install -Dm644 display00-update.timer "$pkgdir/usr/lib/systemd/system/display00-update.timer"
+  install -Dm644 display00.desktop "$pkgdir/usr/share/applications/display00.desktop"
+  install -Dm644 icons/display00.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/display00.svg"
+  local s
+  for s in 32 64 128; do
+    install -Dm644 "icons/${s}x${s}.png" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/display00.png"
+  done
+  install -Dm644 icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/display00.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

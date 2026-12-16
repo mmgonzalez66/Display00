@@ -391,31 +391,40 @@ fn under_own_unit() -> bool {
 }
 
 /// Vigila cada minuto si el binario ha sido reemplazado (actualización) y reinicia:
-/// saliendo (systemd lo relanza) o, sin systemd, reejecutándose a sí mismo.
+/// saliendo (systemd lo relanza) o, sin systemd, reejecutándose a sí mismo. En Nix con
+/// autoactualización la versión nueva no sustituye al binario de la store: se vigila el
+/// fichero `version` que escribe el actualizador y se reejecuta el lanzador del paquete.
 fn watch_binary_replaced() {
     use std::os::unix::process::CommandExt;
     let Ok(link) = std::fs::read_link("/proc/self/exe") else {
         return;
     };
-    let path = PathBuf::from(link.to_string_lossy().trim_end_matches(" (deleted)"));
-    let stamp = exe_stamp(&path);
+    let exe = PathBuf::from(link.to_string_lossy().trim_end_matches(" (deleted)"));
+    let nix = update::nix_self_active();
+    let (watched, target) = match &nix {
+        Some(n) => (n.version_file(), n.launcher("display00d")),
+        None => (exe.clone(), exe),
+    };
+    let stamp = exe_stamp(&watched);
     thread::spawn(move || {
         loop {
             thread::sleep(Duration::from_secs(60));
             let deleted = std::fs::read_link("/proc/self/exe")
                 .is_ok_and(|l| l.to_string_lossy().ends_with(" (deleted)"));
-            if !deleted && exe_stamp(&path) == stamp {
+            if !deleted && exe_stamp(&watched) == stamp {
                 continue;
             }
             thread::sleep(Duration::from_secs(5)); // que termine de instalarse
-            if exe_stamp(&path).is_none() {
+            if exe_stamp(&watched).is_none() || exe_stamp(&target).is_none() {
                 continue;
             }
             log("binario actualizado: reiniciando");
             if under_own_unit() {
                 std::process::exit(0);
             }
-            let err = Command::new(&path).args(std::env::args_os().skip(1)).exec();
+            let err = Command::new(&target)
+                .args(std::env::args_os().skip(1))
+                .exec();
             log(&format!("no se pudo reejecutar: {err}"));
             std::process::exit(0);
         }
@@ -540,10 +549,12 @@ impl Probe {
     }
 }
 
-/// ¿Esta instalación se actualiza sola sin pedir permisos (AppImage o local de usuario)?
+/// ¿Esta instalación se actualiza sola sin pedir permisos (AppImage, local de usuario o
+/// Nix)? Las de root (deb, rpm, pacman, /usr/local) las actualiza el temporizador de sistema.
 fn silent_kind() -> bool {
     let kind = update::detect_install_kind();
-    kind == InstallKind::AppImage || (kind == InstallKind::Local && !update::local_is_system())
+    matches!(kind, InstallKind::AppImage | InstallKind::NixSelf)
+        || (kind == InstallKind::Local && !update::local_is_system())
 }
 
 /// Comprueba actualizaciones del AppImage / instalación local (en silencio): sondea cada
@@ -681,6 +692,24 @@ fn user_settings_files() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Lee un fichero de un usuario siendo root: sin seguir enlaces, solo ficheros normales y
+/// como mucho 64 KiB (un enlace a /dev/zero o un FIFO no deben colgar ni agotar memoria).
+fn read_small(path: &Path) -> Option<String> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    if !f.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut s = String::new();
+    f.take(64 * 1024).read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
 /// `true` si algún ajuste de usuario tiene `"autoUpdate": false`.
 fn auto_update_disabled<I: IntoIterator<Item = String>>(settings_json: I) -> bool {
     settings_json.into_iter().any(|s| {
@@ -691,18 +720,33 @@ fn auto_update_disabled<I: IntoIterator<Item = String>>(settings_json: I) -> boo
     })
 }
 
-/// `--system-update`: lo ejecuta el temporizador de systemd como root (paquetes deb/rpm).
+/// ¿La instala root? (la actualiza el temporizador de sistema, no el daemon de usuario).
+fn system_kind(kind: InstallKind) -> bool {
+    matches!(
+        kind,
+        InstallKind::Deb | InstallKind::Rpm | InstallKind::Pacman
+    ) || (kind == InstallKind::Local && update::local_is_system())
+}
+
+/// `--system-update`: lo ejecuta el temporizador de systemd (o cron) como root: paquetes
+/// deb/rpm/pacman e instalaciones de `install.sh --system` en /usr/local.
 fn system_update() -> i32 {
     let kind = update::detect_install_kind();
-    if !matches!(kind, InstallKind::Deb | InstallKind::Rpm) {
+    if !system_kind(kind) {
         println!("Display00: instalación {kind:?}, nada que hacer");
         return 0;
     }
     let files = user_settings_files();
-    if auto_update_disabled(files.iter().filter_map(|p| std::fs::read_to_string(p).ok())) {
+    if auto_update_disabled(files.iter().filter_map(|p| read_small(p))) {
         println!("Display00: autoUpdate desactivado por algún usuario, se omite la actualización");
         return 0;
     }
+    update_now(false)
+}
+
+/// Busca e instala la última versión ahora. `prompt`: puede pedir permisos con pkexec
+/// (`--update-now` desde una terminal).
+fn update_now(prompt: bool) -> i32 {
     match update::check_now() {
         Ok(st) if st.error.is_some() => {
             println!("Display00: {}", st.error.unwrap_or_default());
@@ -714,7 +758,7 @@ fn system_update() -> i32 {
                 st.current,
                 st.latest.as_deref().unwrap_or("?")
             );
-            match update::install(&st, false) {
+            match update::install(&st, prompt) {
                 Ok(()) => {
                     println!("Display00: actualizado");
                     0
@@ -755,6 +799,9 @@ fn main() {
     }
     if has("--system-update") {
         std::process::exit(system_update());
+    }
+    if has("--update-now") {
+        std::process::exit(update_now(true));
     }
     service::write_pid_file();
     watch_binary_replaced();
@@ -875,6 +922,45 @@ mod tests {
         assert!(!p.due(1000 + 599));
         p.found(2000, update::CURRENT, None);
         assert!(p.due(2000));
+    }
+
+    #[test]
+    fn root_lee_ajustes_de_usuario_sin_seguir_enlaces_ni_colgarse() {
+        let d = std::env::temp_dir().join(format!("d00-small-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let ok = d.join("settings.json");
+        std::fs::write(&ok, r#"{"autoUpdate":false}"#).unwrap();
+        assert!(read_small(&ok).is_some_and(|s| s.contains("autoUpdate")));
+        let link = d.join("zero.json");
+        std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
+        assert_eq!(read_small(&link), None);
+        let fifo = d.join("fifo.json");
+        assert!(
+            Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert_eq!(read_small(&fifo), None);
+        assert_eq!(read_small(&d.join("no-existe")), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn el_temporizador_de_root_solo_actualiza_instalaciones_de_root() {
+        for k in [InstallKind::Deb, InstallKind::Rpm, InstallKind::Pacman] {
+            assert!(system_kind(k), "{k:?}");
+        }
+        for k in [
+            InstallKind::AppImage,
+            InstallKind::Nix,
+            InstallKind::NixSelf,
+            InstallKind::Dev,
+        ] {
+            assert!(!system_kind(k), "{k:?}");
+        }
     }
 
     #[test]

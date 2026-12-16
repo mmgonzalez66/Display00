@@ -125,7 +125,7 @@ fn asset_names_strip_v_prefix() {
 
 #[test]
 fn asset_names_none_for_unmanaged_kinds() {
-    for k in [InstallKind::Pacman, InstallKind::Nix, InstallKind::Dev] {
+    for k in [InstallKind::Nix, InstallKind::Dev] {
         assert_eq!(asset_name(k, "0.3.0"), None, "{k:?}");
     }
 }
@@ -141,6 +141,7 @@ fn install_kind_serializes_camel_case() {
     assert_eq!(j(InstallKind::Local), "\"local\"");
     assert_eq!(j(InstallKind::Pacman), "\"pacman\"");
     assert_eq!(j(InstallKind::Nix), "\"nix\"");
+    assert_eq!(j(InstallKind::NixSelf), "\"nixSelf\"");
     assert_eq!(j(InstallKind::Dev), "\"dev\"");
     assert_eq!(j(InstallKind::Rpm), "\"rpm\"");
 }

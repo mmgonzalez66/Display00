@@ -1,5 +1,5 @@
 [Unit]
-Description=Display00 system updater (deb/rpm installs)
+Description=Display00 system updater (deb/rpm/pacman, install.sh --system)
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=/usr/bin/display00d
@@ -8,7 +8,7 @@ ConditionPathExists=/usr/bin/display00d
 Type=oneshot
 ExecStart=/usr/bin/display00d --system-update
 # Como servicio de sistema no hay $HOME: estado y caché propios.
-Environment=XDG_STATE_HOME=/var/lib XDG_CACHE_HOME=/var/cache
+Environment=HOME=/root XDG_STATE_HOME=/var/lib XDG_CACHE_HOME=/var/cache
 # Sin red al arrancar (exit 1) no es un fallo del servicio: el temporizador reintenta.
 SuccessExitStatus=1
 Nice=10

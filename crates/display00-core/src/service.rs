@@ -45,17 +45,30 @@ fn autostart_path() -> PathBuf {
     config_home().join("autostart/display00d.desktop")
 }
 
-/// Fichero con el pid del daemon (`$XDG_RUNTIME_DIR/display00d.pid`). Sin `XDG_RUNTIME_DIR`
-/// (SSH, contenedores) se usa `/tmp` con el uid en el nombre: varios usuarios no se pisan.
-pub fn pid_file() -> PathBuf {
-    match std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-        Some(d) => PathBuf::from(d).join("display00d.pid"),
-        None => {
-            // SAFETY: `getuid` no tiene precondiciones ni puede fallar.
-            let uid = unsafe { libc::getuid() };
-            std::env::temp_dir().join(format!("display00d-{uid}.pid"))
-        }
+/// Carpeta para pid, marcas y sockets: `$XDG_RUNTIME_DIR` o, sin ella (SSH, sesiones
+/// sin logind), una carpeta propia `0700` en el estado del usuario. Nunca `/tmp`: es
+/// compartido y otro usuario podría plantar ahí un enlace o un socket con ese nombre.
+pub fn runtime_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
+        return PathBuf::from(d);
     }
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let dir = std::env::var_os("XDG_STATE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".local/state"))
+        .join("display00/run");
+    let _ = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir);
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    dir
+}
+
+/// Fichero con el pid del daemon (`display00d.pid` en `runtime_dir()`).
+pub fn pid_file() -> PathBuf {
+    runtime_dir().join("display00d.pid")
 }
 
 /// Busca un ejecutable en `$PATH`.
@@ -671,10 +684,10 @@ mod tests {
     }
 
     #[test]
-    fn pid_sin_runtime_dir_incluye_uid() {
+    fn pid_nunca_en_tmp_compartido() {
         let p = pid_file();
-        let n = p.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(n == "display00d.pid" || n.starts_with("display00d-"), "{n}");
+        assert_eq!(p.file_name().unwrap(), "display00d.pid");
+        assert!(!p.starts_with(std::env::temp_dir()), "{}", p.display());
     }
 
     #[test]

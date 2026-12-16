@@ -10,20 +10,37 @@ _display00_users() {
   done
 }
 
+# Actualizaciones automáticas (como root, sin la app abierta): solo si el paquete trae el
+# temporizador (display00-git no lo trae: se compila desde git).
+# Se activa una sola vez: si el administrador lo desactiva, una actualización no lo reactiva.
+_display00_timer() {
+  [ -f /usr/lib/systemd/system/display00-update.timer ] || return 0
+  [ -d /run/systemd/system ] || return 0
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  [ -e /var/lib/display00/timer-enabled ] && return 0
+  systemctl enable --now display00-update.timer >/dev/null 2>&1 || return 0
+  mkdir -p /var/lib/display00 && : > /var/lib/display00/timer-enabled
+}
+
 post_install() {
   systemctl --global enable display00d.service >/dev/null 2>&1 || true
+  _display00_timer
   [ -d /run/systemd/system ] && _display00_users start
   return 0
 }
 
 post_upgrade() {
   systemctl --global enable display00d.service >/dev/null 2>&1 || true
+  _display00_timer
   [ -d /run/systemd/system ] && _display00_users try-restart
   return 0
 }
 
 pre_remove() {
   systemctl --global disable display00d.service >/dev/null 2>&1 || true
+  systemctl disable --now display00-update.timer >/dev/null 2>&1 || true
+  rm -f /var/lib/display00/timer-enabled
+  rmdir /var/lib/display00 2>/dev/null
   [ -d /run/systemd/system ] && _display00_users stop
   return 0
 }

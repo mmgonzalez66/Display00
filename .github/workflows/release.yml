@@ -23,7 +23,7 @@ jobs:
         run: |
           # A tag newer than the built version would make every install "update" forever.
           V="${GITHUB_REF_NAME#v}"; V="${V%%-*}"
-          for f in Cargo.toml src-tauri/tauri.conf.json package.json; do
+          for f in Cargo.toml src-tauri/tauri.conf.json package.json flake.nix; do
             grep -m1 -E '"?version"?[[:space:]]*[:=][[:space:]]*"' "$f" | grep -q "\"$V\"" \
               || { echo "::error title=Version mismatch::$f version does not match tag $GITHUB_REF_NAME"; exit 1; }
           done
@@ -67,13 +67,33 @@ jobs:
           mkdir -p "$T/icons"
           cp target/release/display00 target/release/display00d "$T/"
           cp packaging/systemd/display00d.service packaging/display00.desktop "$T/"
+          # Temporizador de root: lo instalan install.sh --system y el paquete de pacman.
+          cp packaging/systemd/display00-update.service packaging/systemd/display00-update.timer "$T/"
           cp assets/logo.svg "$T/icons/display00.svg"
           cp src-tauri/icons/{32x32,64x64,128x128,icon}.png "$T/icons/"
           cp scripts/install.sh "$T/"
           chmod +x "$T/install.sh"
           cp README.md LICENSE "$T/" 2>/dev/null || true
           tar -czf "out/$T.tar.gz" "$T"
-          cd out && sha256sum -- * > SHA256SUMS
+      # Paquete de pacman con el mismo nombre que el de AUR: el temporizador de actualización
+      # de Arch lo instala con `pacman -U`. pkgver no admite '-': no en preversiones.
+      # Imagen fijada por digest: el paquete sale firmado (SHA256SUMS) y lo instala root.
+      - name: Arch package (.pkg.tar.zst)
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          T="display00-${VERSION}-linux-x86_64"
+          mkdir -p arch
+          cp "out/$T.tar.gz" packaging/arch/display00.install arch/
+          sed "s/^pkgver=.*/pkgver=${VERSION}/" packaging/arch/PKGBUILD-release > arch/PKGBUILD
+          docker run --rm -v "$PWD/arch:/pkg" \
+            archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a bash -euc '
+            useradd -m builder
+            chown -R builder /pkg
+            su builder -c "cd /pkg && PKGDEST=/pkg/out PKGEXT=.pkg.tar.zst makepkg --nodeps --noconfirm"'
+          cp "arch/out/display00-${VERSION}-1-x86_64.pkg.tar.zst" out/
+      - name: Checksums
+        run: cd out && sha256sum -- * > SHA256SUMS
       - name: Sign SHA256SUMS (minisign)
         env:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
@@ -126,3 +146,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false --repo "$GITHUB_REPOSITORY"
+      # Nix: el paquete display00-bin usa el tar.gz de la última release (nix/release.json).
+      # No es parte de la release: si falla (main ha avanzado...), se avisa y se hace a mano.
+      - name: Update Nix prebuilt pin (nix/release.json)
+        if: ${{ !contains(github.ref_name, '-') }}
+        continue-on-error: true
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          T="display00-${VERSION}-linux-x86_64.tar.gz"
+          HASH="sha256-$(openssl dgst -sha256 -binary "out/$T" | base64 -w0)"
+          git fetch --no-tags origin main
+          git checkout -B main origin/main
+          printf '{\n  "version": "%s",\n  "url": "https://github.com/%s/releases/download/%s/%s",\n  "hash": "%s"\n}\n' \
+            "$VERSION" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$T" "$HASH" > nix/release.json
+          cat nix/release.json
+          git diff --quiet -- nix/release.json && exit 0
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "nix: binario precompilado ${GITHUB_REF_NAME}" -- nix/release.json
+          git push origin main

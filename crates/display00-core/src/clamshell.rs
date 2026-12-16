@@ -470,7 +470,7 @@ impl Clamshell {
             let r = match action {
                 Action::Lock => {
                     self.lock_pending = false;
-                    lock_session();
+                    lock_session(&self.hypr);
                     Ok(())
                 }
                 Action::Disable => self.disable_internal(&internal, &monitors),
@@ -666,7 +666,7 @@ fn lock_command_line(command: &str, program: &str, has_hyprlock: impl Fn() -> bo
 
 /// Bloquea la sesión según los ajustes. `setsid -f` desacopla el bloqueador para que
 /// el daemon no espere por él ni lo arrastre si se reinicia.
-fn lock_session() {
+fn lock_session(hypr: &Hyprland) {
     let settings = Settings::load();
     if !settings.lock_on_lid_close || settings.lock_command.trim().is_empty() {
         return;
@@ -685,15 +685,21 @@ fn lock_session() {
         crate::service::which("hyprlock").is_some()
     });
     log(&format!("bloqueando sesión: {command}"));
-    let spawned = std::process::Command::new("setsid")
-        .args(["-f", "sh", "-c", &command])
+    if let Err(e) = spawn_lock(&command, &hypr.session_env()) {
+        log(&format!("error al bloquear: {e}"));
+    }
+}
+
+/// Lanza la línea de bloqueo con el entorno de la sesión de Hyprland.
+fn spawn_lock(command: &str, env: &[(&str, String)]) -> std::io::Result<()> {
+    std::process::Command::new("setsid")
+        .args(["-f", "sh", "-c", command])
+        .envs(env.iter().map(|(k, v)| (*k, v)))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status();
-    if let Err(e) = spawned {
-        log(&format!("error al bloquear: {e}"));
-    }
+        .status()
+        .map(|_| ())
 }
 
 fn load_state() -> Option<State> {
@@ -781,6 +787,33 @@ mod tests {
             lock_command_line("hyprlock", "hyprlock", || true),
             "hyprlock"
         );
+    }
+
+    /// Regresión: el servicio arranca sin `WAYLAND_DISPLAY` y el bloqueador la necesita.
+    #[test]
+    fn el_bloqueador_recibe_el_entorno_de_la_sesion() {
+        let out = std::env::temp_dir().join(format!("d00-lockenv-{}", std::process::id()));
+        let _ = std::fs::remove_file(&out);
+        let cmd = format!(
+            "printf '%s|%s' \"$WAYLAND_DISPLAY\" \"$HYPRLAND_INSTANCE_SIGNATURE\" > '{}'",
+            out.display()
+        );
+        let env = [
+            ("WAYLAND_DISPLAY", "wayland-9".to_string()),
+            ("HYPRLAND_INSTANCE_SIGNATURE", "sig".to_string()),
+        ];
+        spawn_lock(&cmd, &env).unwrap();
+        // `setsid -f` no espera al hijo.
+        let mut got = String::new();
+        for _ in 0..100 {
+            got = std::fs::read_to_string(&out).unwrap_or_default();
+            if !got.is_empty() {
+                break;
+            }
+            sleep(Duration::from_millis(20));
+        }
+        let _ = std::fs::remove_file(&out);
+        assert_eq!(got, "wayland-9|sig");
     }
 
     #[test]

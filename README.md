@@ -5,14 +5,14 @@
 <p align="center">Gestor de pantallas para <b>Hyprland</b>: ligero, 100 % local y con memoria.</p>
 
 <p align="center">
-  <a href="https://github.com/marioxdlolhola/Display00/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/marioxdlolhola/Display00"></a>
-  <a href="LICENSE"><img alt="Licencia MIT" src="https://img.shields.io/github/license/marioxdlolhola/Display00"></a>
-  <a href="https://github.com/marioxdlolhola/Display00/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/marioxdlolhola/Display00/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/mmgonzalez66/Display00/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/mmgonzalez66/Display00"></a>
+  <a href="LICENSE"><img alt="Licencia MIT" src="https://img.shields.io/github/license/mmgonzalez66/Display00"></a>
+  <a href="https://github.com/mmgonzalez66/Display00/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/mmgonzalez66/Display00/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
 ## English summary
 
-Display00 is a lightweight, fully local display-settings app for Hyprland: a Tauri 2 GUI (`display00`) plus a tiny Rust daemon (`display00d`) run as a user service. It remembers each monitor by EDID, auto-configures newly plugged monitors at their max resolution/refresh, offers a safe lid mode (internal screen off when closing the lid with an external monitor), mirroring, snapping layout canvas and Windows-style 15 s confirm-or-revert. Works with Hyprland's Lua config (0.55+) and classic `hyprland.conf`. The UI and docs are in Spanish. Packages (deb, rpm, AppImage, tar.gz, AUR, Nix flake) are on the [Releases page](https://github.com/marioxdlolhola/Display00/releases/latest); see [docs/INSTALL.md](docs/INSTALL.md).
+Display00 is a lightweight, fully local display-settings app for Hyprland: a Tauri 2 GUI (`display00`) plus a tiny Rust daemon (`display00d`) run as a user service. It remembers each monitor by EDID, auto-configures newly plugged monitors at their max resolution/refresh, offers a safe lid mode (internal screen off when closing the lid with an external monitor), mirroring, snapping layout canvas and Windows-style 15 s confirm-or-revert. Works with Hyprland's Lua config (0.55+) and classic `hyprland.conf`. The UI and docs are in Spanish. Packages (deb, rpm, AppImage, tar.gz, AUR, Nix flake) are on the [Releases page](https://github.com/mmgonzalez66/Display00/releases/latest); see [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Qué es
 
@@ -80,38 +80,38 @@ Todo funciona en local: sin cuentas, sin red, sin telemetría.
 | Debian 12+, Ubuntu 22.04+, Kali, Pop!_OS, Mint | `.deb` | compilado en Ubuntu 22.04: necesita glibc ≥ 2.35 y x86_64 |
 | Fedora, Nobara, openSUSE Tumbleweed | `.rpm` | idem (dependencias por soname, valen en ambas) |
 | Arch, Manjaro, EndeavourOS, CachyOS | AUR / `makepkg` | el paquete AUR puede no estar publicado aún |
-| NixOS / Nix | flake | módulos NixOS y Home Manager |
+| NixOS / Nix | flake | módulos NixOS y Home Manager, binario precompilado (`prebuilt = true`); se actualiza sola (`autoUpdate`, x86_64) |
 | Cualquiera | AppImage, tar.gz, `install.sh` | |
 | Void, Artix, Gentoo (sin systemd) | AppImage / tar.gz / `install.sh` | sin systemd: [autoarranque XDG](docs/INSTALL.md#sin-systemd-void-artix-gentoo) y una línea en la config de Hyprland |
 | Alpine / musl, aarch64, glibc < 2.35 | solo `install.sh` (desde el código) | sin binarios publicados ni actualización automática ([detalles](docs/INSTALL.md#compatibilidad-de-los-binarios-publicados)) |
 
 ## Instalación rápida
 
-Descarga desde la [última release](https://github.com/marioxdlolhola/Display00/releases/latest) (guía completa y verificación de firma y SHA256 en [docs/INSTALL.md](docs/INSTALL.md)):
+Descarga desde la [última release](https://github.com/mmgonzalez66/Display00/releases/latest) (guía completa y verificación de firma y SHA256 en [docs/INSTALL.md](docs/INSTALL.md)):
 
 ```sh
 # Debian / Ubuntu / Mint / Pop!_OS / Kali
-wget https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00_0.5.5_amd64.deb
-sudo apt install ./Display00_0.5.5_amd64.deb
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.5.6_amd64.deb
+sudo apt install ./Display00_0.5.6_amd64.deb
 
 # Fedora
-sudo dnf install https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00-0.5.5-1.x86_64.rpm
+sudo dnf install https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.5.6-1.x86_64.rpm
 
 # openSUSE
-sudo zypper install --allow-unsigned-rpm https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00-0.5.5-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.5.6-1.x86_64.rpm
 
 # Arch (garantizado, desde el repositorio)
-git clone https://github.com/marioxdlolhola/Display00 && cd Display00/packaging/arch && makepkg -si
+git clone https://github.com/mmgonzalez66/Display00 && cd Display00/packaging/arch && makepkg -si
 
-# NixOS / Nix
-nix run github:marioxdlolhola/Display00
+# NixOS / Nix (binario precompilado; sin "#display00-bin" se compila desde el código)
+nix run github:mmgonzalez66/Display00#display00-bin
 
 # Cualquier distro
-wget https://github.com/marioxdlolhola/Display00/releases/latest/download/Display00_0.5.5_amd64.AppImage
-chmod +x Display00_0.5.5_amd64.AppImage && ./Display00_0.5.5_amd64.AppImage
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.5.6_amd64.AppImage
+chmod +x Display00_0.5.6_amd64.AppImage && ./Display00_0.5.6_amd64.AppImage
 ```
 
-> Si hay una versión posterior a 0.5.5, cambia el número en el nombre del archivo (consulta la página de la release).
+> Si hay una versión posterior a 0.5.6, cambia el número en el nombre del archivo (consulta la página de la release).
 
 ## Abrir Display00
 
@@ -163,7 +163,7 @@ Más soluciones en [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 ## Compilar desde el código
 
 ```sh
-git clone https://github.com/marioxdlolhola/Display00 && cd Display00
+git clone https://github.com/mmgonzalez66/Display00 && cd Display00
 ./scripts/install.sh          # instala dependencias, compila e instala en ~/.local
 # o manualmente:
 pnpm install && pnpm tauri build --no-bundle   # target/release/{display00,display00d}
@@ -173,7 +173,7 @@ Entorno de desarrollo, arquitectura y proceso de release: [docs/DEVELOPMENT.md](
 
 ## Contribuir
 
-Issues y pull requests son bienvenidos en [GitHub](https://github.com/marioxdlolhola/Display00/issues). Antes de enviar un PR ejecuta `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` y `pnpm test:ui` (es lo que comprueba el CI). Al reportar un fallo, adjunta lo indicado en [Reportar errores](docs/TROUBLESHOOTING.md#reportar-errores).
+Issues y pull requests son bienvenidos en [GitHub](https://github.com/mmgonzalez66/Display00/issues). Antes de enviar un PR ejecuta `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` y `pnpm test:ui` (es lo que comprueba el CI). Al reportar un fallo, adjunta lo indicado en [Reportar errores](docs/TROUBLESHOOTING.md#reportar-errores).
 
 ## Documentación
 

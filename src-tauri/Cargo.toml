@@ -1,10 +1,10 @@
 [package]
 name = "display00"
-version = "0.5.5"
+version = "0.5.6"
 description = "Gestor de pantallas para Hyprland"
 authors = ["marioxdlolhola"]
 license = "MIT"
-repository = "https://github.com/marioxdlolhola/Display00"
+repository = "https://github.com/mmgonzalez66/Display00"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

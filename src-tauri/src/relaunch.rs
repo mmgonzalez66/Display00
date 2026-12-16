@@ -21,11 +21,15 @@ const SETTLE: Duration = Duration::from_secs(3);
 
 static RELAUNCHING: AtomicBool = AtomicBool::new(false);
 
-/// Ejecutable que hay que relanzar: el AppImage (el montaje temporal desaparece al salir)
-/// o el propio binario, sin el " (deleted)" que añade Linux si fue sustituido.
+/// Ejecutable que hay que relanzar: el AppImage (el montaje temporal desaparece al salir),
+/// el lanzador del paquete de Nix (elige la versión actualizada) o el propio binario, sin
+/// el " (deleted)" que añade Linux si fue sustituido.
 fn target() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()) {
         return Some(p.into());
+    }
+    if let Some(n) = update::nix_self_active() {
+        return Some(n.launcher("display00"));
     }
     let exe = std::fs::read_link("/proc/self/exe").ok()?;
     Some(PathBuf::from(
@@ -46,8 +50,16 @@ pub fn watch(app: AppHandle) {
     if cfg!(debug_assertions) {
         return;
     }
-    let Some(path) = target() else { return };
-    let Some(initial) = stamp(&path) else { return };
+    // Nix: la versión nueva no sustituye al binario de la store; se escribe `version`.
+    let nix = update::nix_self_active();
+    let Some(path) = nix.as_ref().map(|n| n.version_file()).or_else(target) else {
+        return;
+    };
+    // Sin `version` todavía (Nix sin actualizar nunca): cualquier fichero nuevo cuenta.
+    let initial = stamp(&path);
+    if initial.is_none() && nix.is_none() {
+        return;
+    }
     thread::spawn(move || {
         if update::detect_install_kind() == InstallKind::Dev {
             return;
@@ -55,7 +67,7 @@ pub fn watch(app: AppHandle) {
         loop {
             thread::sleep(POLL);
             let now = stamp(&path);
-            if now.is_none() || now == Some(initial) {
+            if now.is_none() || now == initial {
                 continue; // sin cambios, o a mitad de sustitución
             }
             thread::sleep(SETTLE);

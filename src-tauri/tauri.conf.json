@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Display00",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "identifier": "net.apfutura.display00",
   "build": {
     "beforeDevCommand": "cargo build -p display00d && pnpm dev",
@@ -47,13 +47,17 @@
       "icons/icon.ico"
     ],
     "publisher": "marioxdlolhola",
-    "homepage": "https://github.com/marioxdlolhola/Display00",
+    "homepage": "https://github.com/mmgonzalez66/Display00",
     "copyright": "Copyright (c) 2026 marioxdlolhola",
     "license": "MIT",
     "shortDescription": "Display settings manager for Hyprland",
     "longDescription": "Gestor de pantallas para Hyprland con autoconfiguraci\u00f3n de monitores y modo tapa (daemon display00d). / Display settings manager for Hyprland with monitor auto-configuration and lid mode (display00d daemon).",
     "linux": {
       "deb": {
+        "depends": [
+          "curl | wget",
+          "ca-certificates"
+        ],
         "recommends": [
           "hyprland"
         ],
@@ -69,6 +73,9 @@
         "postRemoveScript": "../packaging/scripts/postrm.sh"
       },
       "rpm": {
+        "depends": [
+          "/usr/bin/curl"
+        ],
         "recommends": [
           "hyprland"
         ],

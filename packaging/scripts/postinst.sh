@@ -17,7 +17,11 @@ systemctl --global enable "$UNIT" >/dev/null 2>&1 || true
 # System updater timer (only when systemd is actually running as PID 1).
 if [ -d /run/systemd/system ]; then
   systemctl daemon-reload >/dev/null 2>&1 || true
-  systemctl enable --now display00-update.timer >/dev/null 2>&1 || true
+  # Una sola vez: si el administrador lo desactiva, una actualización no lo reactiva.
+  if [ ! -e /var/lib/display00/timer-enabled ] \
+     && systemctl enable --now display00-update.timer >/dev/null 2>&1; then
+    mkdir -p /var/lib/display00 && : > /var/lib/display00/timer-enabled
+  fi
 
   action=start
   [ "$upgrade" = 1 ] && action=try-restart

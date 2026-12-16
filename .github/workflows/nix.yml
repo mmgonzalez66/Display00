@@ -1,0 +1,28 @@
+name: Nix
+on:
+  push:
+    branches: [main]
+    paths: [flake.nix, flake.lock, package.json, pnpm-lock.yaml, nix/**, .github/workflows/nix.yml]
+  pull_request:
+    paths: [flake.nix, flake.lock, package.json, pnpm-lock.yaml, nix/**, .github/workflows/nix.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  # Si pnpm-lock.yaml cambia sin actualizar el hash de pnpmDeps en flake.nix, el paquete de
+  # Nix deja de compilar (#4). Este job falla y muestra el hash correcto ("got:").
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Flake válido
+        run: nix flake check --no-build
+      - name: Dependencias pnpm (hash de pnpmDeps)
+        run: nix build .#display00.unwrapped.pnpmDeps --no-link -L
+      - name: Paquete precompilado (nix/release.json)
+        run: |
+          nix build .#display00-bin -L
+          ./result/bin/display00d --version

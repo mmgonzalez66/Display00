@@ -1,10 +1,10 @@
 # Maintainer: marioxdlolhola
 pkgname=display00-git
-pkgver=0.5.5.r0.g0000000
+pkgver=0.5.6.r0.g0000000
 pkgrel=1
 pkgdesc='Display settings manager for Hyprland (GUI + monitor/lid daemon)'
 arch=('x86_64' 'aarch64')
-url='https://github.com/marioxdlolhola/Display00'
+url='https://github.com/mmgonzalez66/Display00'
 license=('MIT')
 provides=('display00')
 conflicts=('display00')

@@ -106,7 +106,7 @@ Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/
 - Error de FUSE (`dlopen(): error loading libfuse.so.2`): instala FUSE 2 (`libfuse2` en Debian/Ubuntu, `fuse2` en Arch, `fuse` en Fedora), o ejecuta:
 
   ```sh
-  ./Display00_0.5.5_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.5.6_amd64.AppImage --appimage-extract-and-run
   ```
 
 - Comprueba el permiso de ejecución: `chmod +x Display00_*.AppImage`.
@@ -148,7 +148,7 @@ Con AppImage e `install.sh` el propio servicio se actualiza: mira `journalctl --
 
 ## Reportar errores
 
-Abre una incidencia en <https://github.com/marioxdlolhola/Display00/issues> con:
+Abre una incidencia en <https://github.com/mmgonzalez66/Display00/issues> con:
 
 - Versión de Display00 y método de instalación (deb, rpm, AUR, Nix, AppImage...).
 - Distribución, `hyprctl version` y si usas configuración Lua o clásica.

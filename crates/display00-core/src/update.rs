@@ -27,8 +27,13 @@ pub enum InstallKind {
     AppImage,
     /// install.sh / tarball en `~/.local` o `/usr/local`.
     Local,
+    /// Paquete `display00` de pacman (AUR o el `.pkg.tar.zst` de la release).
     Pacman,
+    /// Nix sin autoactualización (aarch64, `autoUpdate = false`).
     Nix,
+    /// Nix con autoactualización: la versión nueva va a `~/.local/share/display00/nix` y el
+    /// lanzador del paquete la usa en lugar de la de la store (ver `flake.nix`).
+    NixSelf,
     /// Compilado desde el árbol de fuentes o desconocido.
     Dev,
 }
@@ -84,8 +89,11 @@ pub fn asset_name(kind: InstallKind, version: &str) -> Option<String> {
         InstallKind::Deb => Some(format!("Display00_{v}_amd64.deb")),
         InstallKind::Rpm => Some(format!("Display00-{v}-1.x86_64.rpm")),
         InstallKind::AppImage => Some(format!("Display00_{v}_amd64.AppImage")),
-        InstallKind::Local => Some(format!("display00-{v}-linux-x86_64.tar.gz")),
-        InstallKind::Pacman | InstallKind::Nix | InstallKind::Dev => None,
+        InstallKind::Local | InstallKind::NixSelf => {
+            Some(format!("display00-{v}-linux-x86_64.tar.gz"))
+        }
+        InstallKind::Pacman => Some(format!("display00-{v}-1-x86_64.pkg.tar.zst")),
+        InstallKind::Nix | InstallKind::Dev => None,
     }
 }
 
@@ -119,10 +127,11 @@ pub fn verify_sums_signature(sums: &[u8], sig: &str, pubkey: &str) -> Result<(),
 
 fn instructions_for(kind: InstallKind) -> Option<String> {
     match kind {
-        InstallKind::Pacman => {
-            Some("Actualiza con tu gestor de AUR (yay -Syu) o recompila con makepkg".into())
-        }
-        InstallKind::Nix => Some("nix flake update / nixos-rebuild".into()),
+        InstallKind::Nix => Some(
+            "Actualiza con nix flake update y nixos-rebuild (o home-manager switch). \
+             En x86_64, programs.display00.autoUpdate = true hace que se actualice sola."
+                .into(),
+        ),
         InstallKind::Dev => Some(
             "Actualiza con el gestor de paquetes de tu distro, o con git pull y recompilando"
                 .into(),
@@ -134,7 +143,12 @@ fn instructions_for(kind: InstallKind) -> Option<String> {
 fn is_automatic(kind: InstallKind) -> bool {
     matches!(
         kind,
-        InstallKind::Deb | InstallKind::Rpm | InstallKind::AppImage | InstallKind::Local
+        InstallKind::Deb
+            | InstallKind::Rpm
+            | InstallKind::AppImage
+            | InstallKind::Local
+            | InstallKind::Pacman
+            | InstallKind::NixSelf
     ) && std::env::consts::ARCH == "x86_64"
         // Los binarios publicados enlazan con glibc: no funcionarían en musl (Alpine, Void-musl).
         && !cfg!(target_env = "musl")
@@ -218,6 +232,70 @@ fn strip_deleted(p: &Path) -> PathBuf {
         )
 }
 
+/// Salida estándar (recortada) de un comando que termina bien.
+fn output(cmd: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(cmd)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// Paquete de Nix con autoactualización. Su lanzador (`flake.nix`) indica dónde dejar la
+/// versión nueva y con qué cargador y librerías de la store prepararla (patchelf): los
+/// binarios de la release esperan un sistema FHS y en NixOS no arrancarían tal cual.
+#[derive(Debug, Clone)]
+pub struct NixSelf {
+    /// `~/.local/share/display00/nix`
+    pub overlay: PathBuf,
+    /// `bin/` del paquete, con los lanzadores.
+    pub bin: PathBuf,
+    interp: String,
+    rpath: String,
+    patchelf: PathBuf,
+}
+
+impl NixSelf {
+    /// Cambia al instalarse una versión nueva: lo vigilan la app y el daemon para reiniciarse.
+    pub fn version_file(&self) -> PathBuf {
+        self.overlay.join("version")
+    }
+
+    /// Lanzador del paquete (elige la versión de la store o la actualizada).
+    pub fn launcher(&self, name: &str) -> PathBuf {
+        self.bin.join(name)
+    }
+
+    /// Lo que comprueba el lanzador antes de usar la versión actualizada: que se preparó
+    /// para estas mismas rutas de la store (tras un `nixos-rebuild` pueden cambiar).
+    fn libs_stamp(&self) -> String {
+        format!("{} {}\n", self.interp, self.rpath)
+    }
+}
+
+/// [`nix_self`] solo si esta instalación es de Nix (las variables podrían heredarse).
+pub fn nix_self_active() -> Option<NixSelf> {
+    (detect_install_kind() == InstallKind::NixSelf)
+        .then(nix_self)
+        .flatten()
+}
+
+pub fn nix_self() -> Option<NixSelf> {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+    let n = NixSelf {
+        overlay: var("DISPLAY00_NIX_OVERLAY")?.into(),
+        bin: var("DISPLAY00_NIX_BIN")?.into(),
+        interp: var("DISPLAY00_NIX_INTERP")?.into_string().ok()?,
+        rpath: var("DISPLAY00_NIX_RPATH")?.into_string().ok()?,
+        patchelf: var("DISPLAY00_NIX_PATCHELF")?.into(),
+    };
+    (n.overlay.is_absolute() && n.bin.is_absolute() && n.patchelf.is_absolute()).then_some(n)
+}
+
 fn ok(cmd: &str, args: &[&str]) -> bool {
     Command::new(cmd)
         .args(args)
@@ -289,8 +367,13 @@ pub fn detect_install_kind() -> InstallKind {
     let Some(exe) = current_exe() else {
         return InstallKind::Dev;
     };
-    if exe.starts_with("/nix/store") {
-        return InstallKind::Nix;
+    let nix = nix_self();
+    if exe.starts_with("/nix/store") || nix.as_ref().is_some_and(|n| exe.starts_with(&n.overlay)) {
+        return if nix.is_some() {
+            InstallKind::NixSelf
+        } else {
+            InstallKind::Nix
+        };
     }
     if local_prefix().is_some() {
         return InstallKind::Local;
@@ -303,8 +386,14 @@ pub fn detect_install_kind() -> InstallKind {
             InstallKind::Deb
         } else if ok("rpm", &["-qf", &e]) {
             InstallKind::Rpm
-        } else if ok("pacman", &["-Qo", &e]) {
-            InstallKind::Pacman
+        } else if let Some(owner) = output("pacman", &["-Qqo", &e]) {
+            // display00-git (o cualquier otro) se compila desde git: no hay paquete
+            // publicado que instalar encima.
+            if owner == "display00" {
+                InstallKind::Pacman
+            } else {
+                InstallKind::Dev
+            }
         } else {
             InstallKind::Dev
         }
@@ -509,7 +598,18 @@ fn http_error(code: u32, url: &str) -> String {
 const NET_HINT: &str = "¿sin red, proxy sin configurar (https_proxy), reloj desajustado \
                         o sin curl/wget?";
 
+/// Solo URLs `https://`: la URL de un asset viene de la respuesta de la API y se pasa a
+/// curl/wget como argumento (una que empezara por `-` se leería como una opción).
+fn require_https(url: &str) -> Result<(), String> {
+    if url.starts_with("https://") {
+        Ok(())
+    } else {
+        Err(format!("URL de descarga no válida: {url}"))
+    }
+}
+
 fn http_get(url: &str) -> Result<Vec<u8>, String> {
+    require_https(url)?;
     // `-q` (primero): ignora ~/.curlrc. Se pide el código HTTP para distinguir el límite de
     // consultas de GitHub de una caída de red.
     let curl = Command::new("curl")
@@ -579,6 +679,7 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
 }
 
 fn download(url: &str, dest: &Path) -> Result<(), String> {
+    require_https(url)?;
     let mut c = Command::new("curl");
     c.args([
         "-q",
@@ -778,44 +879,123 @@ fn as_root(prog: &str, args: &[&str], prompt: bool) -> Option<Command> {
     })
 }
 
-fn run_as_root(prog: &str, args: &[&str], prompt: bool) -> Result<(), String> {
-    let c = as_root(prog, args, prompt)
+/// Instalación como root de un fichero ya verificado. El fichero está en un directorio del
+/// usuario: cualquier proceso suyo podría cambiarlo entre la comprobación y la instalación
+/// con `pkexec`. Por eso, ya como root, se copia (desde la entrada estándar, abierta por
+/// nosotros sin seguir enlaces, y con tamaño máximo) a un directorio propio de root, se
+/// vuelve a comprobar su sha256 allí y solo entonces se instala esa copia.
+/// `$1` carpeta base (no en `/var/tmp`, que puede ser `noexec`), `$2` nombre, `$3` sha256,
+/// `$4` modo (`pkg`: ejecuta el resto con la copia como último argumento; `tar`: la extrae
+/// y ejecuta su `install.sh` con el resto de argumentos).
+const ROOT_STAGE: &str = r#"set -eu
+export HOME="${HOME:-/root}"
+base=$1; name=$2; sum=$3; mode=$4; shift 4
+mkdir -p -m 700 "$base"
+d=$(mktemp -d "$base/update.XXXXXX")
+trap 'rm -rf "$d"' EXIT
+f="$d/$(basename "$name")"
+head -c 536870912 > "$f"
+[ "$(sha256sum "$f" | cut -d' ' -f1)" = "$sum" ] || { echo "el sha256 no coincide; no se instala" >&2; exit 1; }
+if [ "$mode" = pkg ]; then "$@" "$f"; exit; fi
+mkdir "$d/x"
+tar --no-same-owner -xzf "$f" -C "$d/x"
+if [ -f "$d/x/install.sh" ]; then s="$d/x/install.sh"; else s=$(ls "$d"/x/*/install.sh 2>/dev/null | head -n 1); fi
+[ -n "$s" ] || { echo "el paquete no contiene install.sh" >&2; exit 1; }
+bash "$s" "$@"
+"#;
+
+/// Carpeta de root donde se preparan las actualizaciones.
+const ROOT_STAGE_BASE: &str = "/var/cache/display00";
+
+fn stage_command(base: &str, file: &Path, sha: &str, mode: &str, cmd: &[&str]) -> Vec<String> {
+    let name = file
+        .file_name()
+        .map_or_else(|| "paquete".into(), |n| n.to_string_lossy().into_owned());
+    ["-c", ROOT_STAGE, "display00-update", base, &name, sha, mode]
+        .into_iter()
+        .chain(cmd.iter().copied())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Abre el fichero verificado sin seguir enlaces y solo si es un fichero normal.
+fn open_verified(file: &Path) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(file)
+        .map_err(|e| format!("no se pudo abrir {}: {e}", file.display()))?;
+    if !f.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(format!("{} no es un fichero normal", file.display()));
+    }
+    Ok(f)
+}
+
+fn run_staged_as_root(
+    file: &Path,
+    sha: &str,
+    mode: &str,
+    cmd: &[&str],
+    prompt: bool,
+) -> Result<(), String> {
+    let args = stage_command(ROOT_STAGE_BASE, file, sha, mode, cmd);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let label = if mode == "tar" {
+        "install.sh"
+    } else {
+        cmd.first().copied().unwrap_or("instalador")
+    };
+    let mut c = as_root("sh", &refs, prompt)
         .ok_or("se necesitan permisos de administrador (actualiza desde la aplicación)")?;
     if !is_root() && service::which("pkexec").is_none() {
         return Err("falta pkexec (polkit): instala polkit o actualiza a mano con sudo".into());
     }
-    run(c, prog).map_err(|e| {
-        if is_root() {
-            e
-        } else {
-            // pkexec sin agente de polkit (sesión sin autenticador) devuelve 126/127.
-            format!("{e} (¿hay un agente de polkit en ejecución? Si no, actualiza a mano con sudo)")
-        }
+    let out = c
+        .stdin(open_verified(file)?)
+        .output()
+        .map_err(|e| format!("{label}: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let e = format!(
+        "{label} falló: {}",
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    Err(if is_root() {
+        e
+    } else {
+        format!("{e} (¿hay un agente de polkit en ejecución? Si no, actualiza a mano con sudo)")
     })
 }
 
-fn install_package(kind: InstallKind, file: &Path, prompt: bool) -> Result<(), String> {
-    let f = file.to_string_lossy().into_owned();
+fn install_package(kind: InstallKind, file: &Path, sha: &str, prompt: bool) -> Result<(), String> {
+    let run = |cmd: &[&str]| run_staged_as_root(file, sha, "pkg", cmd, prompt);
     if kind == InstallKind::Deb {
         // Con apt-get no se recurre a `dpkg -i`: sin las dependencias dejaría el paquete a
         // medio configurar.
         if service::which("apt-get").is_some() {
-            return run_as_root("apt-get", &["install", "-y", &f], prompt);
+            return run(&["apt-get", "install", "-y"]);
         }
-        return run_as_root("dpkg", &["-i", &f], prompt);
+        return run(&["dpkg", "-i"]);
+    }
+    if kind == InstallKind::Pacman {
+        // `pacman -U` resuelve las dependencias desde los repositorios, como un -S.
+        return run(&["pacman", "-U", "--noconfirm"]);
     }
     if service::which("dnf").is_some() {
-        run_as_root("dnf", &["install", "-y", &f], prompt)
+        run(&["dnf", "install", "-y"])
     } else if service::which("zypper").is_some() {
         // El rpm no está firmado por GPG: su integridad ya la garantiza la firma minisign
         // de SHA256SUMS + el sha256 comprobado antes.
-        run_as_root(
+        run(&[
             "zypper",
-            &["--non-interactive", "install", "--allow-unsigned-rpm", &f],
-            prompt,
-        )
+            "--non-interactive",
+            "install",
+            "--allow-unsigned-rpm",
+        ])
     } else {
-        run_as_root("rpm", &["-U", &f], prompt)
+        run(&["rpm", "-U"])
     }
 }
 
@@ -849,7 +1029,8 @@ fn install_appimage(file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn install_local(tarball: &Path, dir: &Path, prompt: bool) -> Result<(), String> {
+/// Extrae el tar.gz en `dir/extract` y devuelve la carpeta que contiene `name`.
+fn extract_tarball(tarball: &Path, dir: &Path, name: &str) -> Result<PathBuf, String> {
     let out = dir.join("extract");
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
@@ -859,36 +1040,113 @@ fn install_local(tarball: &Path, dir: &Path, prompt: bool) -> Result<(), String>
         .arg("-C")
         .arg(&out);
     run(tar, "tar")?;
-    let script = [out.join("install.sh")]
+    [out.clone()]
         .into_iter()
         .chain(
             std::fs::read_dir(&out)
                 .into_iter()
                 .flatten()
                 .flatten()
-                .map(|e| e.path().join("install.sh")),
+                .map(|e| e.path()),
         )
-        .find(|p| p.is_file())
-        .ok_or("el paquete no contiene install.sh")?;
+        .find(|d| d.join(name).is_file())
+        .ok_or_else(|| format!("el paquete no contiene {name}"))
+}
+
+/// Nix: prepara los binarios de la release para las librerías de la store (patchelf),
+/// comprueba que arrancan y los deja en `overlay`; el fichero `version` se escribe al
+/// final, así el lanzador nunca elige una versión a medio instalar.
+fn install_nix(n: &NixSelf, tarball: &Path, dir: &Path, version: &str) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    // Ya instalada para estas librerías: no reescribir `version` (reiniciaría app y daemon
+    // en bucle si el lanzador no la elige).
+    let same = |f: PathBuf, want: String| std::fs::read_to_string(f).is_ok_and(|t| t == want);
+    if same(n.version_file(), format!("{version}\n"))
+        && same(n.overlay.join("libs"), n.libs_stamp())
+        && ["display00", "display00d"]
+            .iter()
+            .all(|b| n.overlay.join("bin").join(b).is_file())
+    {
+        return Ok(());
+    }
+    let src = extract_tarball(tarball, dir, "display00d")?;
+    let stage = private_dir(&dir.join("nix"))?;
+    for b in ["display00", "display00d"] {
+        let to = stage.join(b);
+        std::fs::copy(src.join(b), &to).map_err(|e| format!("no se pudo copiar {b}: {e}"))?;
+        std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| e.to_string())?;
+        let mut c = Command::new(&n.patchelf);
+        c.args(["--set-interpreter", &n.interp, "--set-rpath", &n.rpath])
+            .arg(&to);
+        run(c, "patchelf")?;
+        // Una versión que necesite librerías que este paquete no trae no arrancaría:
+        // mejor seguir con la de la store y que la traiga un nixos-rebuild.
+        let got = Command::new(&to)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        if got != format!("{b} {version}") {
+            return Err(format!(
+                "{b} {version} no arranca con las librerías de este paquete de Nix; \
+                 actualiza con nix flake update"
+            ));
+        }
+    }
+    std::fs::write(stage.join("libs"), n.libs_stamp()).map_err(|e| e.to_string())?;
+    std::fs::write(stage.join("version"), format!("{version}\n")).map_err(|e| e.to_string())?;
+    let bin = n.overlay.join("bin");
+    std::fs::create_dir_all(&bin)
+        .map_err(|e| format!("no se pudo crear {}: {e}", bin.display()))?;
+    // Mismo sistema de ficheros (~/.cache y ~/.local suelen estarlo); si no, se copia.
+    let place = |from: PathBuf, to: PathBuf| -> Result<(), String> {
+        if std::fs::rename(&from, &to).is_ok() {
+            return Ok(());
+        }
+        let tmp = to.with_extension("new");
+        std::fs::copy(&from, &tmp)
+            .and_then(|_| std::fs::rename(&tmp, &to))
+            .map_err(|e| {
+                let _ = std::fs::remove_file(&tmp);
+                format!("no se pudo instalar {}: {e}", to.display())
+            })
+    };
+    for b in ["display00", "display00d"] {
+        place(stage.join(b), bin.join(b))?;
+    }
+    place(stage.join("libs"), n.overlay.join("libs"))?;
+    place(stage.join("version"), n.version_file())
+}
+
+fn install_local(tarball: &Path, dir: &Path, sha: &str, prompt: bool) -> Result<(), String> {
+    // Instalación de sistema: se extrae y ejecuta ya como root (ver `ROOT_STAGE`).
+    if local_is_system() {
+        return run_staged_as_root(
+            tarball,
+            sha,
+            "tar",
+            &["--system", "--yes", "--no-deps"],
+            prompt,
+        );
+    }
+    let script = extract_tarball(tarball, dir, "install.sh")?.join("install.sh");
     let mut args = vec![script.to_string_lossy().into_owned()];
     if local_is_system() {
         args.push("--system".into());
     }
     args.extend(["--yes".into(), "--no-deps".into()]);
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    // Con `--system` el propio script usa sudo; desde la app se prefiere pkexec.
-    if local_is_system() && !is_root() {
-        run_as_root("bash", &refs, prompt)
-    } else {
-        run(
-            {
-                let mut c = Command::new("bash");
-                c.args(&refs);
-                c
-            },
-            "install.sh",
-        )
-    }
+    run(
+        {
+            let mut c = Command::new("bash");
+            c.args(&refs);
+            c
+        },
+        "install.sh",
+    )
 }
 
 /// Bloqueo entre instalaciones (app y daemon pueden actualizar a la vez y se pisarían el
@@ -993,8 +1251,12 @@ pub fn install(status: &UpdateStatus, prompt: bool) -> Result<(), String> {
         }
         match kind {
             InstallKind::AppImage => install_appimage(&file),
-            InstallKind::Local => install_local(&file, &dir, prompt),
-            _ => install_package(kind, &file, prompt),
+            InstallKind::Local => install_local(&file, &dir, &expected, prompt),
+            InstallKind::NixSelf => {
+                let n = nix_self().ok_or("faltan los datos del lanzador de Nix")?;
+                install_nix(&n, &file, &dir, &version)
+            }
+            _ => install_package(kind, &file, &expected, prompt),
         }
     })();
     // El AppImage nuevo ya está movido; el resto se limpia siempre.
@@ -1005,6 +1267,100 @@ pub fn install(status: &UpdateStatus, prompt: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// tar.gz como el de la release, con binarios falsos que dicen ser `version`.
+    fn fake_release(root: &Path, version: &str, reported: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let t = root.join(format!("display00-{version}-linux-x86_64"));
+        std::fs::create_dir_all(&t).unwrap();
+        for b in ["display00", "display00d"] {
+            let p = t.join(b);
+            std::fs::write(&p, format!("#!/bin/sh\necho '{b} {reported}'\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let tarball = root.join("rel.tar.gz");
+        let ok = Command::new("tar")
+            .arg("-czf")
+            .arg(&tarball)
+            .arg("-C")
+            .arg(root)
+            .arg(t.file_name().unwrap())
+            .status()
+            .unwrap();
+        assert!(ok.success());
+        tarball
+    }
+
+    #[test]
+    fn nix_prepara_y_coloca_la_version_nueva() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("d00-nix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        // patchelf falso: anota sus argumentos.
+        let log = root.join("patchelf.log");
+        let patchelf = root.join("patchelf");
+        std::fs::write(
+            &patchelf,
+            format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&patchelf, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let n = NixSelf {
+            overlay: root.join("overlay"),
+            bin: root.join("store/bin"),
+            interp: "/nix/store/x-glibc/lib/ld-linux-x86-64.so.2".into(),
+            rpath: "/nix/store/a/lib:/nix/store/b/lib".into(),
+            patchelf,
+        };
+
+        // Una versión que no arranca (o no es la anunciada) no se instala.
+        let bad = fake_release(&root.join("bad"), "0.9.0", "0.8.0");
+        let e = install_nix(&n, &bad, &root.join("w1"), "0.9.0").unwrap_err();
+        assert!(e.contains("no arranca"), "{e}");
+        assert!(!n.version_file().exists());
+
+        let good = fake_release(&root.join("good"), "0.9.0", "0.9.0");
+        install_nix(&n, &good, &root.join("w2"), "0.9.0").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(n.version_file()).unwrap(),
+            "0.9.0\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(n.overlay.join("libs")).unwrap(),
+            "/nix/store/x-glibc/lib/ld-linux-x86-64.so.2 /nix/store/a/lib:/nix/store/b/lib\n"
+        );
+        for b in ["display00", "display00d"] {
+            let out = Command::new(n.overlay.join("bin").join(b))
+                .arg("--version")
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).trim(),
+                format!("{b} 0.9.0")
+            );
+        }
+        let log = std::fs::read_to_string(&log).unwrap();
+        assert!(log.contains("--set-interpreter /nix/store/x-glibc/lib/ld-linux-x86-64.so.2 --set-rpath /nix/store/a/lib:/nix/store/b/lib"), "{log}");
+        // Sin restos de la preparación dentro del overlay.
+        let mut left: Vec<String> = std::fs::read_dir(&n.overlay)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["bin", "libs", "version"]);
+        // Misma versión otra vez: no se reescribe (evita reinicios en bucle).
+        let stamp = |p: PathBuf| {
+            use std::os::unix::fs::MetadataExt;
+            let m = std::fs::metadata(p).unwrap();
+            (m.ino(), m.mtime_nsec())
+        };
+        let before = stamp(n.version_file());
+        install_nix(&n, &good, &root.join("w3"), "0.9.0").unwrap();
+        assert_eq!(stamp(n.version_file()), before);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn limpia_restos_de_instalaciones_anteriores() {
@@ -1073,6 +1429,92 @@ mod tests {
     }
 
     #[test]
+    fn staging_de_root_recomprueba_el_sha_y_usa_la_copia() {
+        let dir = std::env::temp_dir().join(format!("d00-stage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pkg/inner")).unwrap();
+        let base = dir.join("root");
+        let base_s = base.to_string_lossy().into_owned();
+        let out = dir.join("out");
+        let stage = |file: &Path, sha: &str, mode: &str, cmd: &[&str]| {
+            Command::new("sh")
+                .args(stage_command(&base_s, file, sha, mode, cmd))
+                // Como el temporizador de root: sin HOME.
+                .env_remove("HOME")
+                .stdin(open_verified(file).unwrap())
+                .status()
+                .unwrap()
+                .success()
+        };
+        // pkg: el instalador recibe la copia (en la carpeta de root, no la del usuario).
+        let deb = dir.join("a.deb");
+        std::fs::write(&deb, b"paquete").unwrap();
+        let sha = sha256_file(&deb).unwrap();
+        let copy_to = format!(
+            "printf '%s' \"$0\" > '{0}.path'; cp -- \"$0\" '{0}'",
+            out.display()
+        );
+        assert!(stage(&deb, &sha, "pkg", &["sh", "-c", &copy_to]));
+        assert_eq!(std::fs::read(&out).unwrap(), b"paquete");
+        let used = std::fs::read_to_string(format!("{}.path", out.display())).unwrap();
+        assert!(
+            used.starts_with(&base_s) && used.ends_with("/a.deb"),
+            "{used}"
+        );
+        // Cambiado tras verificar: no se ejecuta nada.
+        let _ = std::fs::remove_file(&out);
+        assert!(!stage(
+            &deb,
+            &"0".repeat(64),
+            "pkg",
+            &["sh", "-c", &copy_to]
+        ));
+        assert!(!out.exists());
+        // Un enlace en lugar del paquete no se abre.
+        let link = dir.join("b.deb");
+        std::os::unix::fs::symlink(&deb, &link).unwrap();
+        assert!(open_verified(&link).is_err());
+        // tar: extrae y ejecuta su install.sh con los argumentos.
+        std::fs::write(
+            dir.join("pkg/inner/install.sh"),
+            format!(
+                "set -u\nprintf '%s ' \"$@\" > '{0}'\nprintf '%s' \"$HOME\" > '{0}.home'\n",
+                out.display()
+            ),
+        )
+        .unwrap();
+        let tgz = dir.join("p.tar.gz");
+        assert!(
+            Command::new("tar")
+                .arg("-czf")
+                .arg(&tgz)
+                .arg("-C")
+                .arg(dir.join("pkg"))
+                .arg("inner")
+                .status()
+                .unwrap()
+                .success()
+        );
+        let sha = sha256_file(&tgz).unwrap();
+        assert!(stage(&tgz, &sha, "tar", &["--system", "--yes"]));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "--system --yes ");
+        // install.sh usa `set -u` y $HOME: el staging lo define aunque systemd no lo haga.
+        let home = std::fs::read_to_string(format!("{}.home", out.display())).unwrap();
+        assert_eq!(home, "/root");
+        // Sin restos en la carpeta de root.
+        assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn solo_se_descargan_urls_https() {
+        assert!(require_https("https://github.com/x").is_ok());
+        assert!(require_https("-o/etc/passwd").is_err());
+        assert!(require_https("http://github.com/x").is_err());
+        assert!(http_get("--config=/tmp/x").is_err());
+    }
+
+    #[test]
     fn errores_http() {
         assert!(http_error(403, "u").contains("límite"));
         assert!(http_error(404, "u").contains("publicadas"));
@@ -1090,6 +1532,14 @@ mod tests {
             Some("display00-0.3.1-linux-x86_64.tar.gz")
         );
         assert_eq!(asset_name(InstallKind::Nix, "0.3.1"), None);
+        assert_eq!(
+            asset_name(InstallKind::NixSelf, "0.3.1").as_deref(),
+            Some("display00-0.3.1-linux-x86_64.tar.gz")
+        );
+        assert_eq!(
+            asset_name(InstallKind::Pacman, "v0.3.1").as_deref(),
+            Some("display00-0.3.1-1-x86_64.pkg.tar.zst")
+        );
     }
 
     #[test]

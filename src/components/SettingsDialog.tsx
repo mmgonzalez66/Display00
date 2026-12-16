@@ -471,7 +471,7 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
                 <dt>Repositorio</dt>
                 <dd className="mono">
                   <a
-                    href="https://github.com/marioxdlolhola/Display00"
+                    href="https://github.com/mmgonzalez66/Display00"
                     target="_blank"
                     rel="noreferrer"
                     onClick={(e) => {
@@ -479,7 +479,7 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
                       openRepo().catch((err) => upd.onToast(String(err), "error"));
                     }}
                   >
-                    https://github.com/marioxdlolhola/Display00
+                    https://github.com/mmgonzalez66/Display00
                   </a>
                 </dd>
               </dl>
