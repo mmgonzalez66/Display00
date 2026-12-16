@@ -1,0 +1,85 @@
+name: AUR
+# Publica display00-bin en AUR con el tar.gz de una release ya publicada. Lo llama
+# release.yml tras cada release; a mano (Actions → AUR → Run workflow) sirve para
+# reintentar o republicar una versión.
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión ya publicada en GitHub (p. ej. 0.5.7)'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aur
+  cancel-in-progress: false
+
+jobs:
+  aur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify the release tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${VERSION#v}"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::versión no válida: $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          T="display00-${VERSION}-linux-x86_64.tar.gz"
+          mkdir -p dl
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir dl \
+            --pattern "$T" --pattern SHA256SUMS --pattern SHA256SUMS.minisig
+          # Mismo criterio que el actualizador: SHA256SUMS firmado con la clave del proyecto.
+          sudo apt-get update -qq && sudo apt-get install -y minisign >/dev/null
+          minisign -V -p packaging/minisign.pub -m dl/SHA256SUMS -x dl/SHA256SUMS.minisig
+          (cd dl && sha256sum -c --ignore-missing SHA256SUMS | grep -q "^$T: OK$")
+          echo "SHA=$(sha256sum "dl/$T" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+      - name: PKGBUILD, test build and .SRCINFO
+        run: |
+          packaging/arch/mkpkgbuild-bin.sh "$VERSION" "$SHA" aur
+          # makepkg descarga el tar.gz de la release publicada y comprueba el sha256.
+          docker run --rm -v "$PWD/aur:/pkg" \
+            archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a bash -euc '
+            useradd -m builder
+            chown -R builder /pkg
+            su builder -c "cd /pkg && makepkg -f --nodeps --noconfirm && makepkg --printsrcinfo > .SRCINFO"'
+          cat aur/PKGBUILD aur/.SRCINFO
+      - name: Push to AUR
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          if [ -z "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "::warning title=AUR::AUR_SSH_PRIVATE_KEY no está configurada: display00-bin no se ha publicado en AUR."
+            exit 0
+          fi
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur
+          # Clave de host fijada (huella publicada en aur.archlinux.org:
+          # SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4).
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' > ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          git clone ssh://aur@aur.archlinux.org/display00-bin.git aur-repo
+          cp aur/PKGBUILD aur/.SRCINFO aur/display00.install aur-repo/
+          cd aur-repo
+          git add PKGBUILD .SRCINFO display00.install
+          if git diff --cached --quiet; then
+            echo "AUR ya está en $VERSION"
+            exit 0
+          fi
+          git -c user.name="mmgonzalez66" \
+              -c user.email="mmgonzalez66@users.noreply.github.com" \
+              commit -m "Update to $VERSION"
+          git push origin HEAD:master

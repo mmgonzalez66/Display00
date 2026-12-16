@@ -75,23 +75,30 @@ jobs:
           chmod +x "$T/install.sh"
           cp README.md LICENSE "$T/" 2>/dev/null || true
           tar -czf "out/$T.tar.gz" "$T"
-      # Paquete de pacman con el mismo nombre que el de AUR: el temporizador de actualización
-      # de Arch lo instala con `pacman -U`. pkgver no admite '-': no en preversiones.
+      # Paquetes de pacman con los mismos nombres que en AUR (display00 y display00-bin): el
+      # temporizador de actualización de Arch instala el del nombre instalado con `pacman -U`.
+      # display00-bin sale del mismo PKGBUILD que se publica en AUR (aur.yml); makepkg usa
+      # el tar.gz local en vez de descargarlo. pkgver no admite '-': no en preversiones.
       # Imagen fijada por digest: el paquete sale firmado (SHA256SUMS) y lo instala root.
-      - name: Arch package (.pkg.tar.zst)
+      - name: Arch packages (.pkg.tar.zst)
         if: ${{ !contains(github.ref_name, '-') }}
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           T="display00-${VERSION}-linux-x86_64"
-          mkdir -p arch
+          mkdir -p arch arch-bin
           cp "out/$T.tar.gz" packaging/arch/display00.install arch/
           sed "s/^pkgver=.*/pkgver=${VERSION}/" packaging/arch/PKGBUILD-release > arch/PKGBUILD
-          docker run --rm -v "$PWD/arch:/pkg" \
+          packaging/arch/mkpkgbuild-bin.sh "$VERSION" "$(sha256sum "out/$T.tar.gz" | cut -d' ' -f1)" arch-bin
+          cp "out/$T.tar.gz" arch-bin/
+          docker run --rm -v "$PWD/arch:/pkg" -v "$PWD/arch-bin:/pkg-bin" \
             archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a bash -euc '
             useradd -m builder
-            chown -R builder /pkg
-            su builder -c "cd /pkg && PKGDEST=/pkg/out PKGEXT=.pkg.tar.zst makepkg --nodeps --noconfirm"'
-          cp "arch/out/display00-${VERSION}-1-x86_64.pkg.tar.zst" out/
+            chown -R builder /pkg /pkg-bin
+            for d in /pkg /pkg-bin; do
+              su builder -c "cd $d && PKGDEST=/pkg/out PKGEXT=.pkg.tar.zst makepkg --nodeps --noconfirm"
+            done'
+          cp "arch/out/display00-${VERSION}-1-x86_64.pkg.tar.zst" \
+             "arch/out/display00-bin-${VERSION}-1-x86_64.pkg.tar.zst" out/
       - name: Checksums
         run: cd out && sha256sum -- * > SHA256SUMS
       - name: Sign SHA256SUMS (minisign)
@@ -165,3 +172,13 @@ jobs:
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               commit -m "nix: binario precompilado ${GITHUB_REF_NAME}" -- nix/release.json
           git push origin main
+
+  # AUR (display00-bin) con el tar.gz recién publicado. Fuera del trabajo de la release: si
+  # falla, la release sigue publicada; se reintenta con Actions → AUR → Run workflow.
+  aur:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/aur.yml
+    with:
+      version: ${{ github.ref_name }}
+    secrets: inherit

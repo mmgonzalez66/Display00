@@ -27,7 +27,7 @@ pub enum InstallKind {
     AppImage,
     /// install.sh / tarball en `~/.local` o `/usr/local`.
     Local,
-    /// Paquete `display00` de pacman (AUR o el `.pkg.tar.zst` de la release).
+    /// Paquete `display00` o `display00-bin` de pacman (AUR o el `.pkg.tar.zst` de la release).
     Pacman,
     /// Nix sin autoactualización (aarch64, `autoUpdate = false`).
     Nix,
@@ -92,9 +92,26 @@ pub fn asset_name(kind: InstallKind, version: &str) -> Option<String> {
         InstallKind::Local | InstallKind::NixSelf => {
             Some(format!("display00-{v}-linux-x86_64.tar.gz"))
         }
-        InstallKind::Pacman => Some(format!("display00-{v}-1-x86_64.pkg.tar.zst")),
+        InstallKind::Pacman => Some(pacman_asset(pacman_pkgname(), v)),
         InstallKind::Nix | InstallKind::Dev => None,
     }
+}
+
+/// Paquetes de pacman publicados en cada release (`.pkg.tar.zst`), con el mismo nombre que
+/// en AUR: `display00` (compilado con makepkg) y `display00-bin` (binario de AUR). El
+/// temporizador instala encima el del mismo nombre: el otro chocaría (`conflicts`).
+pub const PACMAN_PKGS: [&str; 2] = ["display00", "display00-bin"];
+
+pub fn pacman_asset(pkgname: &str, version: &str) -> String {
+    let v = version.trim().trim_start_matches('v');
+    format!("{pkgname}-{v}-1-x86_64.pkg.tar.zst")
+}
+
+static PACMAN_PKG: OnceLock<String> = OnceLock::new();
+
+/// Paquete de pacman dueño del ejecutable (lo anota [`detect_install_kind`]).
+fn pacman_pkgname() -> &'static str {
+    PACMAN_PKG.get().map_or(PACMAN_PKGS[0], String::as_str)
 }
 
 /// Líneas `hash  fichero` (con `*` opcional de modo binario).
@@ -389,7 +406,8 @@ pub fn detect_install_kind() -> InstallKind {
         } else if let Some(owner) = output("pacman", &["-Qqo", &e]) {
             // display00-git (o cualquier otro) se compila desde git: no hay paquete
             // publicado que instalar encima.
-            if owner == "display00" {
+            if PACMAN_PKGS.contains(&owner.as_str()) {
+                let _ = PACMAN_PKG.set(owner);
                 InstallKind::Pacman
             } else {
                 InstallKind::Dev
@@ -1539,6 +1557,10 @@ mod tests {
         assert_eq!(
             asset_name(InstallKind::Pacman, "v0.3.1").as_deref(),
             Some("display00-0.3.1-1-x86_64.pkg.tar.zst")
+        );
+        assert_eq!(
+            pacman_asset("display00-bin", "v0.3.1"),
+            "display00-bin-0.3.1-1-x86_64.pkg.tar.zst"
         );
     }
 

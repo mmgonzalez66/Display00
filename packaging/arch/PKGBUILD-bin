@@ -1,0 +1,40 @@
+# Maintainer: mmgonzalez66 <https://github.com/mmgonzalez66>
+# Paquete AUR display00-bin: los binarios precompilados de la release de GitHub (el mismo
+# tar.gz firmado que usa install.sh). El CI (.github/workflows/aur.yml) rellena pkgver y
+# sha256sums y lo publica en AUR en cada release; también genera con él el
+# display00-bin-*.pkg.tar.zst de la release, que el temporizador instala con `pacman -U`.
+pkgname=display00-bin
+pkgver=0.5.6
+pkgrel=1
+pkgdesc='Display settings manager for Hyprland (GUI + monitor/lid daemon), prebuilt binaries'
+arch=('x86_64')
+url='https://github.com/mmgonzalez66/Display00'
+license=('MIT')
+provides=("display00=$pkgver")
+conflicts=('display00' 'display00-git')
+depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'gdk-pixbuf2' 'libsoup3' 'dbus' 'gcc-libs' 'glibc' 'curl' 'hicolor-icon-theme')
+optdepends=('hyprland: the compositor this app manages'
+            'polkit: lets the app install updates on demand'
+            'hyprlock: lock screen used by lid mode')
+options=('!strip' '!debug')
+install=display00.install
+_tar="display00-$pkgver-linux-x86_64"
+source=("$_tar.tar.gz::$url/releases/download/v$pkgver/$_tar.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "$_tar"
+  install -Dm755 display00 "$pkgdir/usr/bin/display00"
+  install -Dm755 display00d "$pkgdir/usr/bin/display00d"
+  install -Dm644 display00d.service "$pkgdir/usr/lib/systemd/user/display00d.service"
+  install -Dm644 display00-update.service "$pkgdir/usr/lib/systemd/system/display00-update.service"
+  install -Dm644 display00-update.timer "$pkgdir/usr/lib/systemd/system/display00-update.timer"
+  install -Dm644 display00.desktop "$pkgdir/usr/share/applications/display00.desktop"
+  install -Dm644 icons/display00.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/display00.svg"
+  local s
+  for s in 32 64 128; do
+    install -Dm644 "icons/${s}x${s}.png" "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/display00.png"
+  done
+  install -Dm644 icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/display00.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -3,6 +3,12 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Unreleased]
+
+### Mejoras
+
+- **Display00 en AUR**: `yay -S display00-bin` instala los binarios firmados de la release, sin compilar nada. Se publica en AUR automáticamente con cada versión y, como el resto de paquetes de Arch, se actualiza sola con el temporizador del sistema (cada release incluye también `display00-bin-X.Y.Z-1-x86_64.pkg.tar.zst`).
+
 ## [0.5.6] - 2026-12-16
 
 ### Seguridad

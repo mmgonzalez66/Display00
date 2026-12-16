@@ -94,7 +94,7 @@ Los paquetes los genera Tauri (`bundle.targets`: deb, rpm, appimage) con `pnpm t
 
 3. `release.yml` (al empujar una etiqueta `v*`, en `ubuntu-22.04`) construye y publica en GitHub Releases: `Display00_X.Y.Z_amd64.deb`, `Display00-X.Y.Z-1.x86_64.rpm`, `Display00_X.Y.Z_amd64.AppImage`, `display00-X.Y.Z-linux-x86_64.tar.gz`, `SHA256SUMS` y `SHA256SUMS.minisig` (firma minisign de `SHA256SUMS`), con las notas tomadas de la sección de `CHANGELOG.md` de esa versión. La firma usa el secreto `MINISIGN_SECRET_KEY` de GitHub Actions.
 4. **Nix**: la primera vez, `pnpmDeps.hash` en `flake.nix` es `lib.fakeHash`. Ejecuta `nix build`, copia el hash `got: sha256-...` al flake y haz commit; genera también `flake.lock` con `nix flake lock`.
-5. **AUR**: en `packaging/arch`, ejecuta `updpkgsums` para sustituir `SKIP` por el sha256 del tarball de la etiqueta, prueba con `makepkg -si`, y publica `PKGBUILD` (`display00`) y, renombrado a `PKGBUILD`, `PKGBUILD-git` (`display00-git`) con `.SRCINFO` (`makepkg --printsrcinfo > .SRCINFO`).
+5. **AUR** (automático): tras publicar la release, el trabajo `aur` (`.github/workflows/aur.yml`) genera el PKGBUILD de `display00-bin` desde `packaging/arch/PKGBUILD-bin` (`mkpkgbuild-bin.sh` pone `pkgver` y el sha256 del tar.gz firmado), lo prueba con `makepkg` en Arch y lo sube a AUR con el secreto `AUR_SSH_PRIVATE_KEY` (clave SSH registrada en la cuenta AUR). Si falla, la release sigue publicada: reinténtalo en Actions → AUR → Run workflow con la versión. La release incluye también `display00-bin-X.Y.Z-1-x86_64.pkg.tar.zst`, hecho con el mismo PKGBUILD, que el temporizador instala encima con `pacman -U`. `display00` y `display00-git` (compilan desde el código) no se publican en AUR.
 
 ### Firma de las releases
 

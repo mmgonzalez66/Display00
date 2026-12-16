@@ -1,7 +1,8 @@
 # Maintainer: marioxdlolhola
 # Paquete binario de cada release, generado por el CI (.github/workflows/release.yml) a
-# partir del tar.gz que se acaba de compilar. Se llama igual que el de AUR (display00):
-# el temporizador de actualización lo instala encima con `pacman -U`.
+# partir del tar.gz que se acaba de compilar. Se llama igual que el PKGBUILD que compila
+# desde el código (display00): el temporizador de actualización lo instala encima con
+# `pacman -U`. El de display00-bin (AUR) sale de PKGBUILD-bin.
 pkgname=display00
 pkgver=0.5.6
 pkgrel=1
