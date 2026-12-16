@@ -406,8 +406,18 @@ fn render_mirrors_never_point_at_disabled_or_self() {
 
 // ---- save(): idempotente y sin escribir si no cambia ----
 
+/// Carpeta `hypr` del entorno aislado. `isolate_env()` va aquí y no solo en `Tmp::new()`:
+/// si un test que la usa corre primero en el proceso, `config_dir()` apuntaría al
+/// `~/.config/hypr` real y `reset_cfg()` lo borraría.
 fn config_hypr() -> PathBuf {
-    display00_core::ipc::config_dir()
+    isolate_env();
+    let d = display00_core::ipc::config_dir();
+    assert!(
+        d.starts_with(std::env::temp_dir()),
+        "config_dir fuera del entorno aislado: {}",
+        d.display()
+    );
+    d
 }
 
 fn cfg_lock() -> std::sync::MutexGuard<'static, ()> {
