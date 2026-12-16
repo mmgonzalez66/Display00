@@ -32,6 +32,34 @@ pub fn installed_binary() -> PathBuf {
     home().join(".local/share/display00").join(BIN)
 }
 
+/// Marca del modo sin systemd: contiene la ruta del daemon que Hyprland debe arrancar al
+/// iniciarse (bloque `exec-once` del fichero de monitores, ver `config::with_autostart`).
+fn hyprland_autostart_marker() -> PathBuf {
+    installed_binary().with_file_name("hyprland-autostart")
+}
+
+/// Daemon que el fichero de monitores debe arrancar con Hyprland (solo sin systemd).
+pub fn hyprland_autostart() -> Option<PathBuf> {
+    let p = std::fs::read_to_string(hyprland_autostart_marker()).ok()?;
+    let p = PathBuf::from(p.trim_end_matches('\n'));
+    (p.is_absolute() && p.is_file()).then_some(p)
+}
+
+/// Activa o retira el arranque del daemon desde el fichero de monitores.
+fn set_hyprland_autostart(bin: Option<&Path>) {
+    let marker = hyprland_autostart_marker();
+    let changed = match bin {
+        Some(b) => write_if_changed(&marker, &b.to_string_lossy()).unwrap_or(false),
+        None => std::fs::remove_file(&marker).is_ok(),
+    };
+    // Con el modo activo se comprueba siempre (alguien pudo editar el fichero a mano).
+    if (changed || bin.is_some())
+        && let Err(e) = crate::config::sync_autostart()
+    {
+        eprintln!("Display00: {e}");
+    }
+}
+
 /// Ruta del AppImage del que se copió el daemon instalado.
 pub fn appimage_marker() -> PathBuf {
     installed_binary().with_file_name("appimage-path")
@@ -236,6 +264,8 @@ pub fn unit_file(exec: &Path) -> String {
         "[Unit]
 Description=Display00: autoconfiguración de monitores y modo tapa (Hyprland)
 After=graphical-session.target
+# No para los usuarios de sistema (pantalla de inicio de sesión gdm/sddm, root...).
+ConditionUser=!@system
 StartLimitIntervalSec=0
 
 [Service]
@@ -411,6 +441,12 @@ fn enable_managed() -> Result<(), String> {
     if is_active() && is_enabled() {
         return Ok(());
     }
+    // Ya activada para todos (`systemctl --global enable` del paquete): solo arrancarla.
+    // Un `enable` por usuario dejaría un enlace en ~/.config/systemd/user que sobrevive a
+    // la desinstalación del paquete.
+    if is_enabled() {
+        return systemctl(&["start", UNIT]).map(|_| ());
+    }
     // En NixOS `enable` puede fallar con unidades del store: basta con arrancarla (el
     // daemon no hace nada si todas las funciones están apagadas).
     if systemctl(&["enable", "--now", UNIT]).is_err() {
@@ -466,10 +502,31 @@ fn spawn_detached(bin: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Todos los `display00d` de este usuario salvo el proceso actual: el del fichero de pid
+/// y cualquier copia que espere el cerrojo de instancia única (tomaría el relevo).
+fn user_daemons() -> Vec<u32> {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: `getuid` no tiene precondiciones.
+    let uid = unsafe { libc::getuid() };
+    let me = std::process::id();
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return running_pid().into_iter().collect();
+    };
+    dir.flatten()
+        .filter_map(|e| {
+            let pid: u32 = e.file_name().to_str()?.parse().ok()?;
+            let ours = pid != me && e.metadata().ok()?.uid() == uid;
+            let comm = std::fs::read_to_string(e.path().join("comm")).ok()?;
+            (ours && comm.trim_end() == BIN).then_some(pid)
+        })
+        .collect()
+}
+
 /// SIGTERM al daemon (sin depender de un binario `kill` externo).
 fn terminate(pid: u32) {
     if let Ok(pid) = libc::pid_t::try_from(pid) {
-        // SAFETY: `kill` solo envía una señal; el pid se comprobó contra `/proc/<pid>/comm`.
+        // SAFETY: `kill` solo envía una señal; el pid se comprobó contra `/proc/<pid>/comm`
+        // (y es de este usuario).
         unsafe { libc::kill(pid, libc::SIGTERM) };
     }
 }
@@ -477,8 +534,10 @@ fn terminate(pid: u32) {
 fn enable_autostart(source: &Path) -> Result<(), String> {
     let (bin, changed) = install_binary(source)?;
     write_if_changed(&autostart_path(), &desktop_file(&bin))?;
-    if changed && let Some(pid) = running_pid() {
-        terminate(pid);
+    // Hyprland no lee el autoarranque XDG: el fichero de monitores lo arranca.
+    set_hyprland_autostart(Some(&bin));
+    if changed && running_pid().is_some() {
+        user_daemons().into_iter().for_each(terminate);
         let _ = std::fs::remove_file(pid_file());
     }
     if running_pid().is_none() {
@@ -495,8 +554,14 @@ pub fn enable(source_binary: Option<&Path>) -> Result<(), String> {
         s.map(Path::to_path_buf).map_or_else(find_daemon, Ok)
     };
     match mode() {
-        Mode::Managed => enable_managed(),
-        Mode::Systemd => enable_systemd(&need(source_binary)?),
+        Mode::Managed => {
+            set_hyprland_autostart(None);
+            enable_managed()
+        }
+        Mode::Systemd => {
+            set_hyprland_autostart(None);
+            enable_systemd(&need(source_binary)?)
+        }
         Mode::Autostart => enable_autostart(&need(source_binary)?),
     }
 }
@@ -517,9 +582,8 @@ pub fn disable() -> Result<(), String> {
         }
         Mode::Autostart => {
             let _ = std::fs::remove_file(autostart_path());
-            if let Some(pid) = running_pid() {
-                terminate(pid);
-            }
+            set_hyprland_autostart(None);
+            user_daemons().into_iter().for_each(terminate);
             let _ = std::fs::remove_file(pid_file());
         }
     }
@@ -659,6 +723,64 @@ mod tests {
             let got = String::from_utf8(out.stdout).unwrap();
             let got = got.strip_suffix('\n').unwrap_or(&got);
             assert_eq!(got, desktop_exec_arg(Path::new(p)), "ruta {p:?}");
+        }
+    }
+
+    #[test]
+    fn install_sh_bloque_de_arranque_igual_que_rust() {
+        let start = "# >>> hypr_autostart";
+        let end = "# <<< hypr_autostart";
+        let a = INSTALL_SH.find(start).expect("falta marcador de inicio");
+        let b = INSTALL_SH.find(end).expect("falta marcador de fin");
+        let func = &INSTALL_SH[a + start.len()..b];
+        let script = format!("say() {{ :; }}\n{func}\nhypr_autostart \"$1\"");
+        let paths = [
+            "/home/u/.local/bin/display00d",
+            "/home/u/mi dir/display00d",
+            "/home/u/it's/display00d",
+            "/home/u/#c/display00d",
+            "/home/u/\"q\"/display00d",
+            "/home/u/a\\b/display00d",
+            "/home/u/$HOME/`x`/display00d",
+        ];
+        for lua in [false, true] {
+            for p in paths {
+                let home = std::env::temp_dir()
+                    .join(format!("d00-hypr-autostart-{}-{lua}", std::process::id()));
+                let hypr = home.join(".config/hypr");
+                std::fs::create_dir_all(&hypr).unwrap();
+                let file = hypr.join(if lua { "monitors.lua" } else { "monitors.conf" });
+                std::fs::write(&file, "reglas\n").unwrap();
+                if lua {
+                    std::fs::write(hypr.join("hyprland.lua"), "").unwrap();
+                }
+                let out = match std::process::Command::new("bash")
+                    .args(["-c", &script, "_", p])
+                    .env("HOME", &home)
+                    .env_remove("XDG_CONFIG_HOME")
+                    .output()
+                {
+                    Ok(o) => o,
+                    Err(e) => {
+                        eprintln!("bash no disponible, se omite: {e}");
+                        return;
+                    }
+                };
+                assert!(
+                    out.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                let got = std::fs::read_to_string(&file).unwrap();
+                let want = format!(
+                    "reglas\n{}",
+                    crate::config::autostart_block(Path::new(p), lua)
+                );
+                assert_eq!(got, want, "ruta {p:?} (lua={lua})");
+                let marker = home.join(".local/share/display00/hyprland-autostart");
+                assert_eq!(std::fs::read_to_string(marker).unwrap(), p);
+                let _ = std::fs::remove_dir_all(&home);
+            }
         }
     }
 

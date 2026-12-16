@@ -28,7 +28,7 @@
       mkPackage = pkgs:
         pkgs.rustPlatform.buildRustPackage (finalAttrs: {
           pname = "display00-unwrapped";
-          version = "0.5.6";
+          version = "0.5.7";
           src = self;
 
           cargoLock.lockFile = ./Cargo.lock;
@@ -310,6 +310,8 @@
               partOf = [ "graphical-session.target" ];
               after = [ "graphical-session.target" ];
               unitConfig.StartLimitIntervalSec = 0;
+              # No para los usuarios de sistema (gdm/sddm, root...).
+              unitConfig.ConditionUser = "!@system";
               # default.target: sin UWSM, graphical-session.target no se activa con Hyprland.
               wantedBy = [ "default.target" "graphical-session.target" ];
               # Las unidades de NixOS solo llevan un PATH mínimo (coreutils, grep, sed,

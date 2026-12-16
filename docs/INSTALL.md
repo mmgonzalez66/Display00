@@ -1,17 +1,17 @@
 # Instalación
 
-Todos los paquetes se publican en la página de [Releases](https://github.com/mmgonzalez66/Display00/releases/latest). Los nombres de archivo de la versión 0.5.6 son:
+Todos los paquetes se publican en la página de [Releases](https://github.com/mmgonzalez66/Display00/releases/latest). Los nombres de archivo de la versión 0.5.7 son:
 
 | Archivo | Para |
 |---|---|
-| `Display00_0.5.6_amd64.deb` | Debian, Ubuntu y derivadas |
-| `Display00-0.5.6-1.x86_64.rpm` | Fedora, openSUSE |
-| `Display00_0.5.6_amd64.AppImage` | cualquier distro x86_64 |
-| `display00-0.5.6-linux-x86_64.tar.gz` | binarios + unidad systemd + `.desktop` + iconos |
+| `Display00_0.5.7_amd64.deb` | Debian, Ubuntu y derivadas |
+| `Display00-0.5.7-1.x86_64.rpm` | Fedora, openSUSE |
+| `Display00_0.5.7_amd64.AppImage` | cualquier distro x86_64 |
+| `display00-0.5.7-linux-x86_64.tar.gz` | binarios + unidad systemd + `.desktop` + iconos |
 | `SHA256SUMS` | sumas de verificación de todo lo anterior |
 | `SHA256SUMS.minisig` | firma minisign de `SHA256SUMS` |
 
-> En versiones posteriores el número cambia en el nombre del archivo. Los comandos usan `releases/latest/download/<archivo>`; sustituye `0.5.6` por la versión actual.
+> En versiones posteriores el número cambia en el nombre del archivo. Los comandos usan `releases/latest/download/<archivo>`; sustituye `0.5.7` por la versión actual.
 
 Requisitos comunes: Hyprland (Lua 0.55+ o `hyprland.conf` clásico), `webkit2gtk-4.1` y GTK 3. Los paquetes `.deb` y `.rpm` ya los declaran como dependencias.
 
@@ -133,10 +133,10 @@ journalctl --user -u display00d -f
 Compatible con Debian 12+ y Ubuntu 22.04+ (el paquete se compila en Ubuntu 22.04, glibc 2.35).
 
 ```sh
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.5.6_amd64.deb
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.5.7_amd64.deb
 wget https://github.com/mmgonzalez66/Display00/releases/latest/download/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo apt install ./Display00_0.5.6_amd64.deb
+sudo apt install ./Display00_0.5.7_amd64.deb
 ```
 
 `apt` resuelve `libwebkit2gtk-4.1-0` y `libgtk-3-0`. Instala `/usr/bin/display00`, `/usr/bin/display00d` y la unidad `/usr/lib/systemd/user/display00d.service`, que el paquete habilita para todos los usuarios (ver [Servicio siempre activo](#servicio-siempre-activo)).
@@ -146,7 +146,7 @@ Después: `display00`
 ## Fedora y openSUSE (.rpm)
 
 ```sh
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.5.6-1.x86_64.rpm
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.5.7-1.x86_64.rpm
 wget https://github.com/mmgonzalez66/Display00/releases/latest/download/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 ```
@@ -154,13 +154,13 @@ sha256sum --ignore-missing -c SHA256SUMS
 Fedora:
 
 ```sh
-sudo dnf install ./Display00-0.5.6-1.x86_64.rpm
+sudo dnf install ./Display00-0.5.7-1.x86_64.rpm
 ```
 
 openSUSE (el paquete no está firmado):
 
 ```sh
-sudo zypper install --allow-unsigned-rpm ./Display00-0.5.6-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm ./Display00-0.5.7-1.x86_64.rpm
 ```
 
 Dependencias declaradas por soname (`libwebkit2gtk-4.1.so.0` y `libgtk-3.so.0`), que resuelven igual en Fedora y openSUSE. **Versiones 0.4.8 y anteriores en openSUSE:** declaraban `webkit2gtk4.1`, un nombre de Fedora que zypper no encuentra; instala `libwebkit2gtk-4_1-0` y `gtk3` y usa el [AppImage](#cualquier-distro-appimage) o el [tar.gz](#cualquier-distro-targz). Instala `/usr/bin/display00` y `/usr/bin/display00d`.
@@ -178,7 +178,7 @@ cd Display00/packaging/arch
 makepkg -si
 ```
 
-Este `PKGBUILD` descarga el tarball de la etiqueta `v0.5.6` de GitHub (necesita que esa etiqueta exista) y compila con `rust`, `nodejs` y `pnpm`. Para compilar la rama principal, usa `PKGBUILD-git`:
+Este `PKGBUILD` descarga el tarball de la etiqueta `v0.5.7` de GitHub (necesita que esa etiqueta exista) y compila con `rust`, `nodejs` y `pnpm`. Para compilar la rama principal, usa `PKGBUILD-git`:
 
 ```sh
 cp PKGBUILD-git PKGBUILD   # en una carpeta de trabajo limpia
@@ -259,15 +259,15 @@ Con Nix, `display00` queda en el `PATH` del perfil o del sistema (al instalar el
 ## Cualquier distro: AppImage
 
 ```sh
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.5.6_amd64.AppImage
-chmod +x Display00_0.5.6_amd64.AppImage
-./Display00_0.5.6_amd64.AppImage
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.5.7_amd64.AppImage
+chmod +x Display00_0.5.7_amd64.AppImage
+./Display00_0.5.7_amd64.AppImage
 ```
 
 - Las AppImage necesitan **FUSE 2** (`libfuse2` / `libfuse2t64` en Debian/Ubuntu 24.04+, `fuse2` en Arch, `fuse` en Fedora, `libfuse2` en openSUSE, `fuse` en Void). Sin FUSE, ejecuta con:
 
   ```sh
-  ./Display00_0.5.6_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.5.7_amd64.AppImage --appimage-extract-and-run
   ```
 
   (la actualización automática y el servicio siguen funcionando: el daemon se copia a `~/.local/share/display00/`).
@@ -276,7 +276,7 @@ chmod +x Display00_0.5.6_amd64.AppImage
 - No se integra en el menú de aplicaciones por sí sola. Para tener el comando `display00`, entrada de menú e icono, usa el `install.sh` (desde un clon del repositorio):
 
   ```sh
-  ./scripts/install.sh --appimage /ruta/Display00_0.5.6_amd64.AppImage
+  ./scripts/install.sh --appimage /ruta/Display00_0.5.7_amd64.AppImage
   ```
 
   Lo instala como `~/.local/bin/display00` (con `.desktop` e icono); `--uninstall` lo elimina. Alternativa manual, solo el comando:
@@ -290,9 +290,9 @@ Después: `display00` (asegúrate de que `~/.local/bin` está en el `PATH`).
 ## Cualquier distro: tar.gz
 
 ```sh
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/display00-0.5.6-linux-x86_64.tar.gz
-tar xzf display00-0.5.6-linux-x86_64.tar.gz
-cd display00-0.5.6-linux-x86_64
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/display00-0.5.7-linux-x86_64.tar.gz
+tar xzf display00-0.5.7-linux-x86_64.tar.gz
+cd display00-0.5.7-linux-x86_64
 ```
 
 Contiene `display00`, `display00d`, `display00d.service`, `display00.desktop`, `icons/`, `install.sh`, `LICENSE` y `README.md`. La forma recomendada es el `install.sh` incluido, que **no compila nada** (instala los binarios que lleva al lado), crea la unidad de usuario con la ruta correcta, deja el marcador que permite la actualización automática y activa el servicio:
@@ -344,35 +344,35 @@ En NixOS el script se niega y remite al flake.
 
 ## Sin systemd (Void, Artix, Gentoo)
 
-`display00d` funciona con cualquier init (runit, OpenRC, s6, dinit...). No hay servicio de usuario propio para ellos: la app y `install.sh` usan el autoarranque XDG. Qué hace la app según el entorno:
+`display00d` funciona con cualquier init (runit, OpenRC, s6, dinit...). No hay servicio de usuario propio para ellos: la app y `install.sh` lo arrancan **con Hyprland desde el archivo de monitores de Display00**. Qué hace la app según el entorno:
 
 | Entorno | Qué hace al activar una función |
 |---|---|
-| Unidad aportada por paquete/NixOS | solo `systemctl --user enable --now display00d` |
+| Unidad aportada por paquete/NixOS | `systemctl --user start display00d` (si el paquete ya la activó para todos) o `enable --now` |
 | systemd de usuario, sin unidad | copia el binario si hace falta, escribe `~/.config/systemd/user/display00d.service` y la activa |
-| **Sin systemd de usuario** (Void, Artix, Gentoo-OpenRC, SSH sin sesión, contenedores) | escribe `~/.config/autostart/display00d.desktop`, arranca el daemon al momento y guarda el pid en `$XDG_RUNTIME_DIR/display00d.pid` (o `~/.local/state/display00/run/display00d.pid`) |
+| **Sin systemd de usuario** (Void, Artix, Gentoo-OpenRC, SSH sin sesión, contenedores) | arranca el daemon al momento (pid en `$XDG_RUNTIME_DIR/display00d.pid` o `~/.local/state/display00/run/display00d.pid`), escribe `~/.config/autostart/display00d.desktop` y añade al archivo de monitores (`monitors.conf` / `monitors.lua`) un bloque que lo arranca con Hyprland |
 
-**Limitación:** Hyprland **no ejecuta el autoarranque XDG por sí mismo**, así que en estos sistemas el daemon se arranca al abrir la app, pero tras reiniciar sesión hace falta lanzarlo desde la configuración de Hyprland (Display00 nunca modifica esa configuración por su cuenta para esto). Tienes estas opciones:
+Hyprland **no ejecuta el autoarranque XDG**, por eso el arranque va en el archivo de monitores, que Display00 ya genera y mantiene (nunca se toca tu `hyprland.conf`/`hyprland.lua` para esto). El bloque queda así:
 
-- **Configuración clásica** (`hyprland.conf`):
+```ini
+# >>> display00d: arranque con Hyprland (sistema sin systemd)
+exec-once = '/home/tú/.local/bin/display00d'
+# <<< display00d
+```
 
-  ```ini
-  exec-once = display00d
-  ```
+```lua
+-- >>> display00d: arranque con Hyprland (sistema sin systemd)
+hl.on("hyprland.start", function()
+    hl.exec_cmd("'/home/tú/.local/bin/display00d'")
+end)
+-- <<< display00d
+```
 
-- **Configuración Lua** (0.55+): no existe `hl.exec_once`; se usa el evento de inicio y `hl.exec_cmd`:
+Solo funciona si tu configuración principal **incluye** el archivo de monitores (`source = ~/.config/hypr/monitors.conf` o `require("monitors")`): la app lo ofrece con un aviso y lo añade al pulsar el botón (o al «tomar el control» de los monitores). Ajustes → Acerca de → Servicio indica si falta. Si prefieres otra vía, `dex -a` (ejecuta los autoarranques XDG) también sirve. Lanzar el daemon dos veces no es un problema: la segunda copia espera, sin hacer nada, a que termine la primera.
 
-  ```lua
-  hl.on("hyprland.start", function()
-    hl.exec_cmd("display00d")
-  end)
-  ```
+En Void, instala `elogind` (o `seatd` + sesión propia) para que existan `XDG_RUNTIME_DIR` y el socket de Hyprland; en Gentoo-OpenRC, `elogind` también. Sin `XDG_RUNTIME_DIR` el pid va a `~/.local/state/display00/run/display00d.pid`.
 
-- **Alternativa con cualquier configuración**: ejecutar los autoarranques XDG con [`dex`](https://github.com/jceb/dex), por ejemplo con `dex -a` (clásica: `exec-once = dex -a`; Lua: `hl.exec_cmd("dex -a")` dentro de `hyprland.start`).
-
-En Void, instala `elogind` (o `seatd` + sesión propia) para que existan `XDG_RUNTIME_DIR` y el socket de Hyprland; en Gentoo-OpenRC, `elogind` también. Sin `XDG_RUNTIME_DIR` el pid va a `/tmp/display00d-<uid>.pid`.
-
-Sin systemd, el bloqueo de la tapa en logind necesita `elogind-inhibit` (o `systemd-inhibit`); si no existe, el daemon avisa en su log y la tapa seguirá gestionándola el sistema. Los logs van a la salida del proceso: lánzalo con `exec-once = display00d >> ~/.local/state/display00/daemon.log 2>&1` si quieres conservarlos.
+Sin systemd, el bloqueo de la tapa en logind necesita `elogind-inhibit` (o `systemd-inhibit`); si no existe, el daemon avisa en su log y la tapa seguirá gestionándola el sistema. Los logs van a la salida del proceso (con `exec-once`, a la de Hyprland).
 
 ## Después de instalar
 
@@ -480,4 +480,4 @@ systemctl --user disable --now display00d
 | AppImage | borra el archivo, `~/.local/share/display00/` y `~/.config/systemd/user/display00d.service` (o `~/.config/autostart/display00d.desktop`) |
 | `install.sh` | `./scripts/install.sh --uninstall` (añade `--system` si instalaste así) |
 
-`./scripts/install.sh --uninstall` borra también la unidad de usuario, el autoarranque XDG, el fichero de pid y `~/.local/share/display00/`. Para el modo sin systemd sin `install.sh`, elimina también `~/.config/autostart/display00d.desktop` y la línea `exec-once` / `hl.exec_cmd` que añadiste. La línea `source`/`require("monitors")` de tu configuración de Hyprland puedes dejarla o quitarla; el archivo `monitors.lua`/`monitors.conf` también es tuyo.
+`./scripts/install.sh --uninstall` borra también la unidad de usuario, el autoarranque XDG, el fichero de pid, `~/.local/share/display00/` y el bloque de arranque del archivo de monitores (modo sin systemd). Los paquetes deb/rpm/pacman borran al desinstalarse el estado y la caché del actualizador de root (`/var/lib/display00`, `/var/cache/display00`). Sin `install.sh` y sin systemd, elimina también `~/.config/autostart/display00d.desktop` y el bloque `>>> display00d … <<< display00d` del archivo de monitores. La línea `source`/`require("monitors")` de tu configuración de Hyprland puedes dejarla o quitarla; el archivo `monitors.lua`/`monitors.conf` también es tuyo. Si dejaste que Display00 **tomara el control**, tus reglas `monitor` anteriores siguen comentadas con `[Display00] desactivado:` (tus monitores siguen configurados por `monitors.conf`/`monitors.lua`). Para recuperarlas, antes de desinstalar usa Ajustes → **Restaurar configuración anterior**; también hay una copia de seguridad de cada fichero tocado.

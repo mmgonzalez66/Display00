@@ -40,12 +40,14 @@ flake.nix                 Paquete Nix, módulos NixOS y Home Manager
 | `~/.config/display00/monitors.json` | configuración por monitor (EDID) y perfiles por combinación |
 | `~/.local/state/display00/clamshell.json` | estado del modo tapa (pantalla interna guardada, qué desactivamos nosotros, espejos pendientes) |
 | `$XDG_RUNTIME_DIR/display00d.pid` (o `~/.local/state/display00/run/display00d.pid`) | pid del daemon en modo sin systemd |
+| `~/.local/state/display00/display00d.lock` | cerrojo (`flock`) de instancia única: una segunda copia espera a que termine la activa |
+| `~/.local/share/display00/hyprland-autostart` | modo sin systemd: ruta del daemon que el archivo de monitores arranca con Hyprland (`config::with_autostart`) |
 
 Todas las escrituras se hacen con fichero temporal + `rename`. Se respetan `XDG_CONFIG_HOME` y `XDG_STATE_HOME`.
 
 ### Servicio
 
-`service.rs` distingue tres casos: unidad **aportada por paquete/Nix** (solo `enable --now`), **systemd propio** (copia del binario a `~/.local/share/display00/` si no está en una ruta estable y escribe la unidad de usuario) y **sin systemd** (autoarranque XDG + arranque desacoplado). El daemon localiza su binario con `$DISPLAY00D`, junto al ejecutable, `/usr/bin`, `/usr/lib/display00`, `/usr/local/bin` o `$PATH`.
+`service.rs` distingue tres casos: unidad **aportada por paquete/Nix** (solo `enable --now`), **systemd propio** (copia del binario a `~/.local/share/display00/` si no está en una ruta estable y escribe la unidad de usuario) y **sin systemd** (autoarranque XDG + arranque desacoplado + bloque `exec-once`/`hyprland.start` en el archivo de monitores, que `install.sh` escribe igual: un test compara ambos). El daemon localiza su binario con `$DISPLAY00D`, junto al ejecutable, `/usr/bin`, `/usr/lib/display00`, `/usr/local/bin` o `$PATH`.
 
 ## Entorno de desarrollo
 

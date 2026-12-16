@@ -462,7 +462,9 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
                     <dd>
                       {sys.serviceManager === "systemd"
                         ? "systemd"
-                        : "Sin systemd: autoarranque XDG"}
+                        : sys.include.included
+                          ? "Sin systemd: arranca con Hyprland (desde el archivo de monitores)"
+                          : "Sin systemd: activa el include del archivo de monitores para que arranque solo con Hyprland"}
                       {" · "}
                       {sys.serviceManaged ? "gestionado por el paquete del sistema" : "no gestionado por el paquete"}
                     </dd>

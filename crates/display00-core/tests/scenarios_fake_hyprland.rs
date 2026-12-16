@@ -399,3 +399,47 @@ fn control_fake_detects_circular_mirror_as_black() {
     s.sync();
     assert!(s.black_screen);
 }
+
+/// Regresión: los intentos de aplicar se acumulaban entre conexiones del mismo monitor
+/// (Hyprland lo enciende siempre igual, así que la huella se repite) y a la tercera el
+/// daemon lo daba por "no aceptado" y sustituía el perfil por el estado por defecto.
+#[test]
+fn reconnecting_the_same_monitor_keeps_restoring_its_profile() {
+    if lid_now() == Some(Lid::Closed) {
+        return;
+    }
+    let mut s = session();
+    // Perfil del dock: externo a la izquierda y el portátil a su derecha (al desconectar,
+    // el portátil vuelve a 0: también hay algo que aplicar en cada desconexión).
+    let mut left = dell();
+    left.x = 0;
+    let mut lap = laptop();
+    lap.x = 2560;
+    let mut db = known_db(&[lap, left]);
+    db.remember(&[laptop()]);
+    db.save().unwrap();
+    s.set(&[laptop()]);
+    let mut d = Daemon::start();
+    d.run_until(&mut s, Duration::from_secs(1), |_| false);
+    for round in 1..=3 {
+        // Estado por defecto de Hyprland al conectarlo: 1080p a la derecha del portátil.
+        s.modify(|v| v.push(mon("DP-1", "Dell External", 1920, 1080, 60.0, 1920, MODES)));
+        let restored = d.run_until(&mut s, WAIT, |s| {
+            let m = s.find("DP-1");
+            m.x == 0 && m.width == 2560 && m.refresh_rate > 143.0 && s.find("eDP-1").x == 2560
+        });
+        assert!(
+            restored,
+            "conexión {round}: perfil no restaurado: {:?}",
+            s.find("DP-1")
+        );
+        // Que el daemon dé el estado por asentado (aprendizaje) antes de desconectar.
+        d.run_until(&mut s, Duration::from_secs(5), |_| false);
+        s.unplug("DP-1");
+        d.run_until(&mut s, Duration::from_millis(500), |_| false);
+    }
+    let db = Db::load().unwrap().unwrap();
+    let p = &db.profiles["Dell External + Laptop Panel"]["Dell External"];
+    assert_eq!((p.x, p.conf.width), (0, 2560), "perfil sobrescrito: {p:?}");
+    assert!(!s.black_screen);
+}

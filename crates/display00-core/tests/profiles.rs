@@ -45,6 +45,34 @@ fn best_mode_resolution_beats_refresh() {
 }
 
 #[test]
+fn best_mode_cinema_4k_does_not_beat_uhd_at_higher_refresh() {
+    // Televisores: 4096x2160 (DCI) solo a 24/30 Hz junto a 3840x2160 a 60 Hz.
+    let tv = &[
+        "3840x2160@60.00Hz",
+        "4096x2160@24.00Hz",
+        "4096x2160@30.00Hz",
+        "3840x2160@30.00Hz",
+        "1920x1080@120.00Hz",
+    ];
+    assert_eq!(
+        best_mode(&mon("HDMI-A-1", "tv", 0, 0, 0.0, 0, tv)),
+        Some((3840, 2160, 60.0))
+    );
+    // Con el mismo refresco gana el más ancho (como antes).
+    let same = &["3840x2160@60.00Hz", "4096x2160@60.00Hz"];
+    assert_eq!(
+        best_mode(&mon("HDMI-A-1", "tv", 0, 0, 0.0, 0, same)),
+        Some((4096, 2160, 60.0))
+    );
+    // Un ultrapanorámico no cede su resolución nativa a un 16:9 más rápido.
+    let uw = &["3440x1440@100.00Hz", "2560x1440@144.00Hz"];
+    assert_eq!(
+        best_mode(&mon("DP-1", "uw", 0, 0, 0.0, 0, uw)),
+        Some((3440, 1440, 100.0))
+    );
+}
+
+#[test]
 fn best_mode_compares_area_not_width() {
     // 1600x1200 (1.92M) > 1920x1000 (1.92M)? 1.92M == 1.92M -> por refresco.
     let m = mon(
@@ -473,4 +501,59 @@ fn serde_roundtrip(db: &Db) -> Db {
     isolate_env();
     db.save().unwrap();
     Db::load().expect("load tras save").expect("db existe")
+}
+
+/// Regresión: al arrancar (sin estado previo) dos monitores conocidos de escritorios
+/// distintos, recordados en la misma posición, quedaban superpuestos (y así se guardaba).
+#[test]
+fn startup_with_known_monitors_from_different_desks_does_not_overlap() {
+    need_connectors!("eDP-1", "DP-1", "DP-2");
+    let lap = mon("eDP-1", "Lap", 1920, 1080, 60.0, 0, &["1920x1080@60.00Hz"]);
+    let a = mon("DP-1", "A", 2560, 1440, 60.0, 1920, &["2560x1440@60.00Hz"]);
+    let b = mon("DP-2", "B", 2560, 1440, 60.0, 1920, &["2560x1440@60.00Hz"]);
+    // B además apagado por la regla de otro escritorio.
+    let mut b_off = b.clone();
+    b_off.disabled = true;
+    for live in [
+        vec![lap.clone(), a.clone(), b.clone()],
+        vec![lap.clone(), a.clone(), b_off],
+    ] {
+        let mut db = Db::default();
+        db.remember(&[lap.clone(), a.clone()]);
+        db.remember(&[lap.clone(), b.clone()]);
+        let p = plan(&mut db, &live, None);
+        let (pa, pb) = (by_name(&p, "DP-1"), by_name(&p, "DP-2"));
+        assert!(!pb.disabled, "B debe encenderse en una combinación nueva");
+        assert_eq!(by_name(&p, "eDP-1").x, 0);
+        assert_eq!(pa.x, 1920, "A conserva su sitio");
+        assert_eq!(pb.x, 1920 + 2560, "B a la derecha, sin solapar: {:?}", pb);
+    }
+}
+
+/// Al desconectar el monitor del medio, el de la derecha se acerca (sin hueco que el
+/// cursor no pueda cruzar); una pila vertical no se toca.
+#[test]
+fn unplugging_middle_monitor_closes_the_gap() {
+    need_connectors!("eDP-1", "DP-1", "DP-3");
+    let lap = mon("eDP-1", "Lap", 1920, 1080, 60.0, 0, &["1920x1080@60.00Hz"]);
+    let a = mon("DP-1", "A", 2560, 1440, 60.0, 1920, &["2560x1440@60.00Hz"]);
+    let c = mon("DP-3", "C", 1920, 1080, 60.0, 4480, &["1920x1080@60.00Hz"]);
+    let mut db = Db::default();
+    db.remember(&[lap.clone(), a.clone(), c.clone()]);
+    let prev: Vec<String> = ["A", "C", "Lap"].map(String::from).to_vec();
+    let p = plan(&mut db, &[lap.clone(), c.clone()], Some(&prev));
+    assert_eq!(by_name(&p, "eDP-1").x, 0);
+    assert_eq!(by_name(&p, "DP-3").x, 1920);
+
+    // Pila vertical: el de arriba comparte columna, no hay hueco en X.
+    let mut top = mon("DP-1", "Top", 1920, 1080, 60.0, 0, &["1920x1080@60.00Hz"]);
+    top.y = -1080;
+    let mut db = Db::default();
+    db.remember(&[lap.clone(), top.clone()]);
+    let p = plan(
+        &mut db,
+        &[lap.clone(), top.clone()],
+        Some(&["Lap".into(), "Top".into()]),
+    );
+    assert_eq!((by_name(&p, "DP-1").x, by_name(&p, "DP-1").y), (0, -1080));
 }

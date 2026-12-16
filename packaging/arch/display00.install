@@ -39,8 +39,8 @@ post_upgrade() {
 pre_remove() {
   systemctl --global disable display00d.service >/dev/null 2>&1 || true
   systemctl disable --now display00-update.timer >/dev/null 2>&1 || true
-  rm -f /var/lib/display00/timer-enabled
-  rmdir /var/lib/display00 2>/dev/null
+  # Estado y caché del actualizador de root (XDG_STATE_HOME=/var/lib, XDG_CACHE_HOME=/var/cache).
+  rm -rf /var/lib/display00 /var/cache/display00
   [ -d /run/systemd/system ] && _display00_users stop
   return 0
 }

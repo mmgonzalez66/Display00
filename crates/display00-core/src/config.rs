@@ -544,6 +544,16 @@ fn backup_existing(path: &Path, existing: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Escribe `content` en `tmp` y lo lleva a disco (`fsync`) antes de que el llamador haga
+/// `rename`: sin él, un corte de luz justo después puede dejar el fichero final vacío
+/// (ext4/btrfs con asignación diferida) y se perderían perfiles o ajustes.
+pub(crate) fn write_synced(tmp: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut f = std::fs::File::create(tmp)?;
+    f.write_all(content)?;
+    f.sync_all()
+}
+
 /// Escribe un fichero con temporal + `rename` en su carpeta (nunca queda a medias).
 /// Sigue los enlaces simbólicos (se escribe el fichero real, el enlace se conserva) y
 /// mantiene los permisos. Si no se puede crear el temporal (carpeta de solo lectura) o
@@ -574,7 +584,7 @@ pub(crate) fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
         if let Ok(meta) = std::fs::metadata(&real) {
             f.set_permissions(meta.permissions())?;
         }
-        Ok(())
+        f.sync_all()
     });
     drop(f);
     if let Err(e) = written {
@@ -609,7 +619,7 @@ pub fn save(monitors: &[Monitor]) -> Result<PathBuf, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("No se pudo leer {}: {e}", path.display())),
     };
-    let content = render_file(monitors, &existing, lua);
+    let content = with_autostart(&render_file(monitors, &existing, lua), lua);
     if content == existing {
         return Ok(path); // sin cambios: no se escribe nada (ni copia de seguridad)
     }
@@ -619,6 +629,101 @@ pub fn save(monitors: &[Monitor]) -> Result<PathBuf, String> {
     write_atomic(&path, &content)
         .map_err(|e| format!("No se pudo escribir {}: {e}", path.display()))?;
     Ok(path)
+}
+
+// ---------------------------------------------------------------------------
+// Arranque del daemon con Hyprland en sistemas sin systemd
+// ---------------------------------------------------------------------------
+//
+// Hyprland no ejecuta el autoarranque XDG: sin un gestor de usuario de systemd (Void,
+// Gentoo con OpenRC, Artix...) el daemon solo arrancaría al abrir la app. En ese modo el
+// fichero de monitores (que Display00 ya gestiona y la configuración principal incluye)
+// lleva también la orden de arrancarlo. La copia que sobre (si ya hay uno en marcha)
+// espera sin hacer nada gracias al cerrojo de instancia única del daemon.
+
+const AUTOSTART_BEGIN: &str = ">>> display00d: arranque con Hyprland (sistema sin systemd)";
+const AUTOSTART_END: &str = "<<< display00d";
+
+/// Comillas simples de `sh` (Hyprland ejecuta las órdenes con `sh -c`).
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Bloque que arranca `bin` al iniciar Hyprland (sintaxis Lua o clásica).
+pub fn autostart_block(bin: &Path, lua: bool) -> String {
+    let cmd = sh_quote(&bin.to_string_lossy());
+    if lua {
+        format!(
+            "\n-- {AUTOSTART_BEGIN}\nhl.on(\"hyprland.start\", function()\n    hl.exec_cmd({})\nend)\n-- {AUTOSTART_END}\n",
+            lua_quote(&cmd)
+        )
+    } else {
+        // En la sintaxis clásica `#` abre un comentario; `##` es un `#` literal.
+        format!(
+            "\n# {AUTOSTART_BEGIN}\nexec-once = {}\n# {AUTOSTART_END}\n",
+            cmd.replace('#', "##")
+        )
+    }
+}
+
+/// Quita el bloque de arranque (si lo hay) de un fichero de monitores.
+fn strip_autostart(content: &str) -> String {
+    let mut out = String::with_capacity(content.len());
+    // Líneas del bloque abierto: si falta la marca de cierre (editado a mano), se
+    // conservan, para no borrar el resto del fichero.
+    let mut block: Option<String> = None;
+    for line in content.split_inclusive('\n') {
+        let l = line.trim_start_matches(['#', '-', ' ']).trim_end();
+        if let Some(b) = block.as_mut() {
+            b.push_str(line);
+            if l == AUTOSTART_END {
+                block = None;
+                // La línea en blanco que lo precede también es nuestra.
+                if out.ends_with("\n\n") {
+                    out.pop();
+                }
+            }
+            continue;
+        }
+        if l == AUTOSTART_BEGIN {
+            block = Some(line.to_string());
+            continue;
+        }
+        out.push_str(line);
+    }
+    if let Some(b) = block {
+        out.push_str(&b);
+    }
+    out
+}
+
+/// Contenido del fichero con el bloque de arranque al día: presente solo si el servicio
+/// está en modo sin systemd (ver `service::hyprland_autostart`).
+pub fn with_autostart(content: &str, lua: bool) -> String {
+    let mut s = strip_autostart(content);
+    if let Some(bin) = crate::service::hyprland_autostart() {
+        if !s.is_empty() && !s.ends_with('\n') {
+            s.push('\n');
+        }
+        s.push_str(&autostart_block(&bin, lua));
+    }
+    s
+}
+
+/// Pone al día el bloque de arranque del fichero de monitores, si ya existe (si no, se
+/// añadirá al crearlo). No toca nada más del fichero.
+pub fn sync_autostart() -> Result<(), String> {
+    let path = target_file();
+    let Ok(existing) = std::fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let lua = path.extension().is_some_and(|e| e == "lua");
+    let content = with_autostart(&existing, lua);
+    if content != existing {
+        write_atomic(&path, &content)
+            .map_err(|e| format!("No se pudo escribir {}: {e}", path.display()))?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1101,5 +1206,41 @@ hl.monitor({
         assert_eq!(std::fs::metadata(&f).unwrap().ino(), ino.ino());
         write_atomic(&f, "b\n").unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "b\n");
+    }
+
+    #[test]
+    fn bloque_de_arranque_sin_cierre_no_borra_el_resto() {
+        let content = "a\n\n# >>> display00d: arranque con Hyprland (sistema sin systemd)\nexec-once = x\nmonitor=DP-1,preferred,auto,1\n";
+        assert_eq!(strip_autostart(content), content);
+        let closed = "a\n\n# >>> display00d: arranque con Hyprland (sistema sin systemd)\nexec-once = x\n# <<< display00d\nb\n";
+        assert_eq!(strip_autostart(closed), "a\nb\n");
+    }
+
+    #[test]
+    fn bloque_de_arranque_sin_systemd() {
+        let bin = Path::new("/home/a b/it's #1/display00d");
+        let conf = autostart_block(bin, false);
+        assert!(
+            conf.contains("exec-once = '/home/a b/it'\\''s ##1/display00d'\n"),
+            "{conf}"
+        );
+        let lua = autostart_block(bin, true);
+        assert!(
+            lua.contains("hl.on(\"hyprland.start\", function()\n"),
+            "{lua}"
+        );
+        assert!(
+            lua.contains(r#"hl.exec_cmd("'/home/a b/it'\\''s #1/display00d'")"#),
+            "{lua}"
+        );
+        // Se quita entero (con su línea en blanco) y el resto queda igual.
+        for (block, rules) in [
+            (conf, "# Generado\n\nmonitor=DP-1,preferred,0x0,1\n"),
+            (lua, "-- Generado\n\nhl.monitor({ output = \"DP-1\" })\n"),
+        ] {
+            let with = format!("{rules}{block}");
+            assert_eq!(strip_autostart(&with), rules);
+            assert_eq!(strip_autostart(rules), rules);
+        }
     }
 }

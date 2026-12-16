@@ -107,7 +107,7 @@ impl Settings {
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         // Nombre temporal propio: la app y el daemon pueden guardar a la vez.
         let tmp = p.with_extension(format!("json.{}.new", std::process::id()));
-        std::fs::write(&tmp, json)
+        crate::config::write_synced(&tmp, json.as_bytes())
             .and_then(|()| std::fs::rename(&tmp, p))
             .map_err(|e| {
                 let _ = std::fs::remove_file(&tmp);

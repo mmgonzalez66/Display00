@@ -3,6 +3,31 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.5.7] - 2026-12-16
+
+### Correcciones
+
+- **AutoConfig recuerda el perfil aunque conectes y desconectes muchas veces.** Antes, tras dos reconexiones del mismo monitor dejaba de restaurar su perfil y se quedaba con la configuración por defecto de Hyprland.
+- **Mejor resolución y frecuencia:** se prefiere 3840x2160@60 a 4096x2160@30, así que ya no se eligen modos "cine" a baja frecuencia. En los ultrapanorámicos se mantiene la resolución nativa: 3440x1440@100 gana a 2560x1440@144.
+- **Al arrancar con monitores ya conocidos de escritorios distintos, ya no quedan superpuestos.** Al desconectar el monitor del medio, los de la derecha se desplazan para cerrar el hueco.
+- **Una sola copia del daemon.** Si se lanza dos veces (servicio y `exec-once`, o una sesión reabierta), la segunda espera sin hacer nada a que termine la primera.
+- Si Hyprland ignora una recarga, el daemon no aprende el estado revertido. Las ráfagas de eventos de conexión se agrupan mejor: 400 ms de silencio y como máximo 1,5 s.
+- Las salidas virtuales (HEADLESS, FALLBACK) no se guardan en el archivo de monitores.
+- Los ajustes, la memoria de monitores y el estado de la tapa se escriben con `fsync`, así que sobreviven a un corte de luz justo después de guardar.
+- El bloqueo al cerrar la tapa funciona también con BusyBox (sin `setsid -f`).
+
+### Mejoras
+
+- **Sin systemd (Void, Artix, Gentoo-OpenRC…):** el daemon arranca solo con Hyprland. La app e `install.sh` añaden al archivo de monitores un bloque `exec-once` (o `hyprland.start` en Lua) y lo retiran al desinstalar. Ya no hay que editar la configuración a mano.
+- La unidad de usuario no se inicia para usuarios de sistema (`ConditionUser=!@system`): ni gdm, ni sddm, ni greeter.
+- Con el paquete instalado, activar una función solo arranca el servicio. No crea un enlace por usuario en `~/.config/systemd/user` que quedara roto al desinstalar.
+- El `.deb` recomienda `pkexec | policykit-1`, necesario para instalar actualizaciones desde la app.
+
+### Desinstalación
+
+- Los paquetes deb, rpm y pacman borran `/var/lib/display00` y `/var/cache/display00`, donde guardan su estado y su caché el actualizador de root. `install.sh --uninstall` hace lo mismo.
+- `install.sh` ya no muestra un falso aviso de "falta FUSE" en sistemas con `pipefail` y una caché de `ldconfig` grande.
+
 ## [0.5.6] - 2026-12-16
 
 ### Seguridad

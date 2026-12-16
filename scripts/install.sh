@@ -116,6 +116,8 @@ uninstall_updater() {
     as_root systemctl disable --now display00-update.timer 2>/dev/null || true
   fi
   $SUDO rm -f "$SYS_UNIT_DIR/display00-update.service" "$SYS_UNIT_DIR/display00-update.timer" "$CRON_FILE"
+  # Estado y caché del actualizador de root (XDG_STATE_HOME=/var/lib, XDG_CACHE_HOME=/var/cache).
+  $SUDO rm -rf /var/lib/display00 /var/cache/display00
   if have systemctl && [[ -d /run/systemd/system ]]; then as_root systemctl daemon-reload 2>/dev/null || true; fi
 }
 
@@ -137,6 +139,16 @@ uninstall() {
     kill "$pid" 2>/dev/null || true
   fi
   rm -f "$pidf"
+  # Bloque de arranque que la app añade al fichero de monitores en sistemas sin systemd
+  # (config::autostart_block): sin el daemon, Hyprland intentaría ejecutar un binario borrado.
+  local hypr_dir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr" f
+  for f in "$hypr_dir/monitors.conf" "$hypr_dir/monitors.lua"; do
+    # Solo con las dos marcas: sin la de cierre, sed borraría hasta el final del fichero.
+    [[ -f $f ]] && grep -q '>>> display00d: arranque con Hyprland' "$f" && grep -q '<<< display00d' "$f" || continue
+    f=$(readlink -f "$f")
+    sed -i '/>>> display00d: arranque con Hyprland/,/<<< display00d/d' "$f" || true
+  done
+  rm -f "$HOME/.local/share/display00/hyprland-autostart"
   rm -f "$HOME/.local/share/display00/display00d" "$HOME/.local/share/display00/display00d.new" \
     "$HOME/.config/systemd/user/display00d.service"
   rmdir "$HOME/.local/share/display00" 2>/dev/null || true
@@ -344,7 +356,8 @@ if [[ -n $APPIMAGE_SRC ]]; then
   mkdir -p "$HOME/.local/share/display00"
   printf '%s\n' "$PREFIX/bin/display00" > "$HOME/.local/share/display00/appimage-path"
   say "Instalado. Abre 'display00' (prepara e inicia el servicio en segundo plano la primera vez)."
-  if ! { have fusermount || have fusermount3; } || ! { have ldconfig && ldconfig -p 2>/dev/null | grep -q 'libfuse\.so\.2'; }; then
+  # (sin tubería: con pipefail, 'grep -q' cierra antes y ldconfig daría error de SIGPIPE)
+  if ! { have fusermount || have fusermount3; } || ! { have ldconfig && grep -q 'libfuse\.so\.2' <<<"$(ldconfig -p 2>/dev/null)"; }; then
     say "AVISO: los AppImage necesitan FUSE 2 (libfuse2 / fuse2 / fuse). Sin él: display00 --appimage-extract-and-run"
   fi
   warn_path
@@ -420,9 +433,40 @@ Exec=$(desktop_exec "$PREFIX/bin/display00d")
 X-GNOME-Autostart-enabled=true
 NoDisplay=true
 EOF2
-  echo "Hyprland no ejecuta el autoarranque XDG por sí mismo. Añade a hyprland.conf:  exec-once = $PREFIX/bin/display00d"
-  echo "(config Lua: hl.on(\"hyprland.start\", function() hl.exec_cmd(\"$PREFIX/bin/display00d\") end)) o usa 'dex -a'."
+  # Hyprland no ejecuta el autoarranque XDG: el fichero de monitores de Display00 lleva
+  # la orden de arrancar el daemon (lo mantiene la app, ver config::autostart_block).
+  if ((SYSTEM)); then
+    say "Cada usuario: al abrir 'display00' por primera vez queda configurado el arranque con Hyprland."
+    return 0
+  fi
+  hypr_autostart "$PREFIX/bin/display00d"
 }
+
+# >>> hypr_autostart
+# Marca del modo sin systemd y bloque de arranque en el fichero de monitores (mismo
+# texto que config::autostart_block; un test de Rust lo comprueba).
+hypr_autostart() {
+  local bin=$1 dir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr" f q block
+  mkdir -p "$HOME/.local/share/display00"
+  printf '%s' "$bin" > "$HOME/.local/share/display00/hyprland-autostart"
+  q=${bin//\'/\'\\\'\'}
+  q="'$q'"
+  if [[ -f $dir/hyprland.lua ]]; then
+    f=$dir/monitors.lua
+    q=${q//\\/\\\\}
+    q=${q//\"/\\\"}
+    block=$'\n-- >>> display00d: arranque con Hyprland (sistema sin systemd)\nhl.on("hyprland.start", function()\n    hl.exec_cmd("'"$q"$'")\nend)\n-- <<< display00d\n'
+  else
+    f=$dir/monitors.conf
+    block=$'\n# >>> display00d: arranque con Hyprland (sistema sin systemd)\nexec-once = '"${q//#/##}"$'\n# <<< display00d\n'
+  fi
+  if [[ -f $f ]] && ! grep -q '>>> display00d: arranque con Hyprland' "$f"; then
+    f=$(readlink -f "$f")
+    printf '%s' "$block" >> "$f"
+  fi
+  say "Sin systemd: Display00 arrancará con Hyprland desde $(basename "$f") (la config principal debe incluirlo: la app lo ofrece)."
+}
+# <<< hypr_autostart
 enable_service
 
 say "Instalado. Abre 'display00'."

@@ -29,7 +29,11 @@ const POLL: Duration = Duration::from_secs(1);
 const POLL_IDLE: Duration = Duration::from_secs(2);
 const FULL_CHECK: Duration = Duration::from_secs(15);
 const AUTO_CHECK: Duration = Duration::from_secs(5);
-const DEBOUNCE: Duration = Duration::from_millis(300);
+/// Agrupa ráfagas de eventos: se espera a `DEBOUNCE` sin eventos nuevos, como mucho
+/// `DEBOUNCE_MAX` (los docks MST encienden sus monitores uno tras otro: sin esto se
+/// aplicaría y guardaría cada combinación parcial).
+const DEBOUNCE: Duration = Duration::from_millis(400);
+const DEBOUNCE_MAX: Duration = Duration::from_millis(1500);
 
 /// Intervalo de lectura de la tapa: sin modo tapa o sin dispositivo de tapa, el lento.
 fn poll_interval(lid_mode: bool, has_lid: bool) -> Duration {
@@ -330,8 +334,14 @@ fn run_session(hypr: Hyprland, inhibitor: &mut Inhibitor) {
                     // declara apagada y esto no se nota). Es idempotente.
                     let _ = d.clamshell.tick();
                 }
-                thread::sleep(DEBOUNCE);
-                while let Ok(m) = rx.try_recv() {
+                let burst_end = Instant::now() + DEBOUNCE_MAX;
+                loop {
+                    let left = burst_end.saturating_duration_since(Instant::now());
+                    let m = match rx.recv_timeout(DEBOUNCE.min(left)) {
+                        Ok(m) => m,
+                        Err(RecvTimeoutError::Timeout) => break,
+                        Err(RecvTimeoutError::Disconnected) => Msg::Closed,
+                    };
                     match m {
                         Msg::Reload => reload = true,
                         Msg::Event => {}
@@ -341,9 +351,17 @@ fn run_session(hypr: Hyprland, inhibitor: &mut Inhibitor) {
                         }
                     }
                     d.clamshell.note_outputs_event();
+                    if left.is_zero() {
+                        break;
+                    }
                 }
                 if reload && !first_reload {
                     react = reloads.allow(Instant::now());
+                }
+                if reload && !react {
+                    // Recarga ignorada (demasiadas seguidas): Hyprland ha vuelto a sus
+                    // reglas; no aprender ese estado como si lo hubiera elegido el usuario.
+                    d.auto.hold();
                 }
                 if react && Settings::load().auto_configure {
                     // Una recarga resetea las reglas en vivo: reaplicar lo recordado.
@@ -780,6 +798,56 @@ fn update_now(prompt: bool) -> i32 {
     }
 }
 
+/// Una sola copia activa por usuario: el servicio de systemd, un `exec-once` antiguo de
+/// Hyprland y el autoarranque XDG podrían lanzar varias, y dos daemons a la vez se pisan
+/// (aplican la misma configuración dos veces, bloquean la sesión dos veces...). La copia
+/// que llega tarde espera dormida (sin consumir CPU) a que termine la activa y la releva;
+/// así una actualización o un reinicio del servicio nunca deja la sesión sin daemon.
+/// El cerrojo (flock) se libera solo al morir el proceso y no lo heredan los hijos
+/// (`O_CLOEXEC`), tampoco al reejecutarse tras una actualización. Vive en la carpeta de
+/// estado y no en `$XDG_RUNTIME_DIR`: con elogind esa carpeta se borra al cerrar la
+/// sesión aunque el daemon siga vivo, y la copia del siguiente inicio crearía otro
+/// fichero y no lo vería.
+fn single_instance() -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let dir = std::env::var_os("XDG_STATE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+        .map_or_else(service::runtime_dir, |d| d.join("display00"));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("display00d.lock");
+    let file = match std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+    {
+        Ok(f) => f,
+        Err(e) => {
+            // Sin cerrojo se funciona igual que antes (mejor eso que no arrancar).
+            log(&format!("no se pudo abrir {}: {e}", path.display()));
+            return None;
+        }
+    };
+    let fd = file.as_raw_fd();
+    // SAFETY: flock sobre un descriptor válido que vive tanto como `file`.
+    if unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Some(file);
+    }
+    log("ya hay otro display00d en marcha: esta copia espera a que termine");
+    loop {
+        // SAFETY: igual que arriba; bloquea hasta que la otra copia libere el cerrojo.
+        if unsafe { libc::flock(fd, libc::LOCK_EX) } == 0 {
+            log("la otra copia terminó: esta toma el relevo");
+            return Some(file);
+        }
+        if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return None;
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |a: &str| args.iter().any(|x| x == a);
@@ -803,6 +871,7 @@ fn main() {
     if has("--update-now") {
         std::process::exit(update_now(true));
     }
+    let _instance = single_instance();
     service::write_pid_file();
     watch_binary_replaced();
     watch_updates();

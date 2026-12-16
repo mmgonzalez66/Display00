@@ -214,7 +214,9 @@ impl Clamshell {
             let _ = std::fs::create_dir_all(dir);
         }
         let tmp = p.with_extension("json.new");
-        match std::fs::write(&tmp, &json).and_then(|()| std::fs::rename(&tmp, &p)) {
+        match crate::config::write_synced(&tmp, json.as_bytes())
+            .and_then(|()| std::fs::rename(&tmp, &p))
+        {
             Ok(()) => self.last_saved = Some(json),
             Err(e) => {
                 let _ = std::fs::remove_file(&tmp);
@@ -690,16 +692,30 @@ fn lock_session(hypr: &Hyprland) {
     }
 }
 
-/// Lanza la línea de bloqueo con el entorno de la sesión de Hyprland.
+/// Lanza la línea de bloqueo con el entorno de la sesión de Hyprland, desligada del
+/// daemon (sesión propia y en segundo plano: un reinicio del daemon no la mata). Sin el
+/// programa `setsid`: el de BusyBox (Alpine) no admite `-f`.
 fn spawn_lock(command: &str, env: &[(&str, String)]) -> std::io::Result<()> {
-    std::process::Command::new("setsid")
-        .args(["-f", "sh", "-c", command])
+    use std::os::unix::process::CommandExt;
+    let mut cmd = std::process::Command::new("sh");
+    cmd.args(["-c", r#"sh -c "$1" &"#, "sh", command])
         .envs(env.iter().map(|(k, v)| (*k, v)))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|_| ())
+        .stderr(std::process::Stdio::null());
+    // SAFETY: entre fork y exec solo se llama a setsid (async-signal-safe).
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let status = cmd.status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!("sh terminó con {status}")))
+    }
 }
 
 fn load_state() -> Option<State> {
@@ -745,8 +761,11 @@ pub fn effective(m: &Monitor) -> Monitor {
     e
 }
 
+/// Escribe en el registro (stderr → journal). Nunca falla: `eprintln!` entra en pánico
+/// si stderr da error (terminal cerrada al salir de la sesión, journald caído...).
 pub fn log(msg: &str) {
-    eprintln!("[Display00] {msg}");
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "[Display00] {msg}");
 }
 
 #[cfg(test)]

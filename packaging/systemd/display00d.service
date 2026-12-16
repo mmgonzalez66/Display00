@@ -1,6 +1,8 @@
 [Unit]
 Description=Display00: autoconfiguración de monitores y modo tapa (Hyprland)
 After=graphical-session.target
+# No para los usuarios de sistema (pantalla de inicio de sesión gdm/sddm, root...).
+ConditionUser=!@system
 StartLimitIntervalSec=0
 
 [Service]

@@ -166,7 +166,7 @@ impl Db {
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         // Nombre propio por proceso: la app y el daemon pueden guardar a la vez.
         let tmp = tmp_path(&p);
-        std::fs::write(&tmp, json)
+        crate::config::write_synced(&tmp, json.as_bytes())
             .and_then(|()| std::fs::rename(&tmp, p))
             .map_err(|e| {
                 let _ = std::fs::remove_file(&tmp);
@@ -272,9 +272,13 @@ pub fn key(physical: &[(String, Monitor)]) -> String {
     ids.join(" + ")
 }
 
-/// Máxima resolución y, dentro de ella, la máxima tasa de refresco.
+/// Máxima resolución y, dentro de ella, la máxima tasa de refresco. Excepción: los modos
+/// "de cine" algo más anchos con la misma altura (4096x2160 junto a 3840x2160, 2048x1080
+/// junto a 1920x1080; televisores y algunos monitores los anuncian a 24/30 Hz) no ganan a
+/// su equivalente con más refresco: se elige el que da más Hz a esa altura.
 pub fn best_mode(m: &Monitor) -> Option<(u32, u32, f64)> {
-    m.available_modes
+    let modes: Vec<(u32, u32, f64)> = m
+        .available_modes
         .iter()
         .filter_map(|s| {
             let (res, hz) = s.trim_end_matches("Hz").split_once('@')?;
@@ -285,10 +289,22 @@ pub fn best_mode(m: &Monitor) -> Option<(u32, u32, f64)> {
                 hz.parse::<f64>().ok()?,
             ))
         })
+        .collect();
+    let top = modes.iter().copied().max_by(|a, b| {
+        (a.0 as u64 * a.1 as u64)
+            .cmp(&(b.0 as u64 * b.1 as u64))
+            .then(a.2.total_cmp(&b.2))
+    })?;
+    modes
+        .into_iter()
+        .filter(|c| c.1 == top.1 && c.0 <= top.0 && c.0 as u64 * 10 >= top.0 as u64 * 9)
         .max_by(|a, b| {
-            (a.0 as u64 * a.1 as u64)
-                .cmp(&(b.0 as u64 * b.1 as u64))
-                .then(a.2.total_cmp(&b.2))
+            // Más de 0,5 Hz de diferencia decide el refresco; si no, el más ancho.
+            if (a.2 - b.2).abs() > 0.5 {
+                a.2.total_cmp(&b.2)
+            } else {
+                a.0.cmp(&b.0).then(a.2.total_cmp(&b.2))
+            }
         })
 }
 
@@ -307,6 +323,41 @@ fn overlaps(a: &Monitor, b: &Monitor) -> bool {
     let (aw, ah) = logical_size(a);
     let (bw, bh) = logical_size(b);
     a.x < b.x + bw && b.x < a.x + aw && a.y < b.y + bh && b.y < a.y + ah
+}
+
+/// Cierra los huecos horizontales de una combinación compuesta automáticamente (p. ej. al
+/// desconectar el monitor del medio de tres): los de la derecha se desplazan a la
+/// izquierda. Hyprland no lleva el cursor a través de un hueco, así que una pantalla
+/// separada quedaría inalcanzable con el ratón. Las pilas verticales no tienen hueco en
+/// X y no se tocan; los perfiles guardados por el usuario tampoco pasan por aquí.
+fn close_gaps(desired: &mut [Monitor]) {
+    let mut spans: Vec<(i32, i32)> = desired
+        .iter()
+        .filter(|m| !m.disabled && m.mirror.is_none())
+        .map(|m| (m.x, m.x + logical_size(m).0))
+        .collect();
+    spans.sort_unstable();
+    let Some(&(_, first_end)) = spans.first() else {
+        return;
+    };
+    // (desde qué x, cuánto desplazar a la izquierda), acumulado.
+    let mut shifts: Vec<(i32, i32)> = Vec::new();
+    let (mut covered, mut total) = (first_end, 0);
+    for &(start, end) in &spans[1..] {
+        if start > covered {
+            total += start - covered;
+            shifts.push((start, total));
+        }
+        covered = covered.max(end);
+    }
+    for m in desired
+        .iter_mut()
+        .filter(|m| !m.disabled && m.mirror.is_none())
+    {
+        if let Some(&(_, shift)) = shifts.iter().rev().find(|(from, _)| m.x >= *from) {
+            m.x -= shift;
+        }
+    }
 }
 
 /// Deja el estado deseado en una disposición que Hyprland pueda mostrar: nunca todo
@@ -434,6 +485,26 @@ pub fn plan(db: &mut Db, monitors: &[Monitor], previous: Option<&[String]>) -> P
         desired.push((id.clone(), d, !keep_position));
     }
 
+    // Sin estado previo (daemon o Hyprland recién arrancados) la posición "en vivo" de un
+    // monitor conocido viene de reglas guardadas para otras combinaciones: dos monitores
+    // recordados en el mismo sitio en escritorios distintos saldrían superpuestos, o uno
+    // apagado por la regla de otro escritorio. Esos se recolocan como si fueran nuevos.
+    if previous.is_none() {
+        for i in 0..desired.len() {
+            let (_, m, place) = &desired[i];
+            if *place || m.mirror.is_some() {
+                continue;
+            }
+            let clash = (m.disabled && !m.is_internal())
+                || desired[..i].iter().any(|(_, o, o_place)| {
+                    !*o_place && !o.disabled && o.mirror.is_none() && overlaps(m, o)
+                });
+            if clash {
+                desired[i].2 = true;
+            }
+        }
+    }
+
     // Los que no estaban antes vuelven a su última posición si no se solapa con nadie...
     for i in 0..desired.len() {
         let Some(pos) = db
@@ -474,6 +545,7 @@ pub fn plan(db: &mut Db, monitors: &[Monitor], previous: Option<&[String]>) -> P
     }
 
     let mut desired: Vec<Monitor> = desired.into_iter().map(|(_, m, _)| m).collect();
+    close_gaps(&mut desired);
     sanitize(&mut desired);
     db.remember(&desired);
     Plan {
@@ -939,7 +1011,14 @@ impl AutoConfig {
 
     /// Vuelca al fichero de monitores (solo si su include está activo), con debounce.
     fn queue_sync(&mut self, monitors: &[Monitor]) {
-        self.sync_pending = Some((Instant::now(), monitors.to_vec()));
+        // Las salidas virtuales (Sunshine, wayvnc, `output create headless`) son
+        // temporales: una regla suya en el fichero sobreviviría a la salida.
+        let real = monitors
+            .iter()
+            .filter(|m| !m.is_virtual())
+            .cloned()
+            .collect();
+        self.sync_pending = Some((Instant::now(), real));
     }
 
     fn flush_sync(&mut self) {
@@ -959,7 +1038,8 @@ impl AutoConfig {
         let path = config::target_file();
         let lua = path.extension().is_some_and(|e| e == "lua");
         let existing = std::fs::read_to_string(&path).unwrap_or_default();
-        if config::render_file(&monitors, &existing, lua) == existing {
+        if config::with_autostart(&config::render_file(&monitors, &existing, lua), lua) == existing
+        {
             return;
         }
         match config::save(&monitors) {
@@ -996,6 +1076,11 @@ impl AutoConfig {
             _ => false,
         };
         if unchanged {
+            // Lo aplicado ya está en vivo: Hyprland lo aceptó. Sin esto los intentos se
+            // acumulan entre conexiones (cada vez que se reconecta el mismo monitor la
+            // huella es la misma) y a la tercera se daría por "no aceptado" y se
+            // recordaría el estado por defecto de Hyprland en lugar del perfil.
+            self.attempts.clear();
             self.diverged = None;
             return;
         }

@@ -106,7 +106,7 @@ Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/
 - Error de FUSE (`dlopen(): error loading libfuse.so.2`): instala FUSE 2 (`libfuse2` en Debian/Ubuntu, `fuse2` en Arch, `fuse` en Fedora), o ejecuta:
 
   ```sh
-  ./Display00_0.5.6_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.5.7_amd64.AppImage --appimage-extract-and-run
   ```
 
 - Comprueba el permiso de ejecución: `chmod +x Display00_*.AppImage`.
@@ -114,12 +114,13 @@ Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/
 
 ## El servicio no arranca (sin systemd)
 
-Sin systemd de usuario, la app usa autoarranque XDG (`~/.config/autostart/display00d.desktop`) y arranca el daemon al activar una función. Hyprland **no ejecuta** ese autoarranque, así que tras reiniciar la sesión hay que lanzarlo desde la configuración de Hyprland (`exec-once = display00d`, o en Lua `hl.on("hyprland.start", function() hl.exec_cmd("display00d") end)`, o `dex -a`). Ver [INSTALL.md](INSTALL.md#sin-systemd-void-artix-gentoo).
+Sin systemd de usuario, la app (o `install.sh`) arranca el daemon y añade al archivo de monitores un bloque `>>> display00d` que lo arranca con Hyprland. Si tras reiniciar no está en marcha, casi siempre es que tu configuración principal no incluye el archivo de monitores: actívalo desde el aviso de la app (Ajustes → Acerca de → Servicio lo indica). Ver [INSTALL.md](INSTALL.md#sin-systemd-void-artix-gentoo).
 
 Comprobar si está corriendo:
 
 ```sh
-cat "${XDG_RUNTIME_DIR:-/tmp}"/display00d*.pid && pgrep -a display00d
+cat "${XDG_RUNTIME_DIR:-$HOME/.local/state/display00/run}"/display00d.pid; pgrep -a display00d
+grep -A2 ">>> display00d" ~/.config/hypr/monitors.conf ~/.config/hypr/monitors.lua 2>/dev/null
 ```
 
 Con systemd, si `systemctl --user status display00d` falla con "unit not found", instala con un paquete o activa una función en la app (crea la unidad). Si da "No se encuentra display00d", comprueba que el binario está en `/usr/bin`, `/usr/local/bin`, junto a `display00` o en el `PATH` (o define `DISPLAY00D=/ruta/display00d`).
