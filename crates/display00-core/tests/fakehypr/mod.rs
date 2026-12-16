@@ -8,6 +8,7 @@
 //! use es un proceso distinto, y dentro del fichero `session()` serializa los tests.
 
 use display00_core::Monitor;
+use display00_core::ipc::Workspace;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,7 @@ use std::sync::{Mutex, MutexGuard, Once};
 
 static SERIAL: Mutex<()> = Mutex::new(());
 static MONS: Mutex<Vec<Monitor>> = Mutex::new(Vec::new());
+static WS: Mutex<Vec<Workspace>> = Mutex::new(Vec::new());
 static INIT: Once = Once::new();
 static ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -57,6 +59,7 @@ pub fn session() -> Session {
     )
     .unwrap();
     lock(&MONS).clear();
+    lock(&WS).clear();
     Session {
         _guard: guard,
         root,
@@ -107,6 +110,8 @@ fn init() {
             let req = String::from_utf8_lossy(&buf[..n]).to_string();
             let body = if req.starts_with("j/monitors") {
                 serde_json::to_string(&*lock(&MONS)).unwrap()
+            } else if req.starts_with("j/workspaces") {
+                serde_json::to_string(&*lock(&WS)).unwrap()
             } else if req.starts_with("j/version") {
                 r#"{"tag":"v0.50.0"}"#.to_string()
             } else {
@@ -173,6 +178,35 @@ impl Session {
 
     pub fn unplug(&self, name: &str) {
         self.modify(|v| v.retain(|m| m.name != name));
+        // Como Hyprland: sus espacios de trabajo pasan a otra pantalla activa.
+        let to = self
+            .get()
+            .into_iter()
+            .find(|m| !m.disabled && m.mirror.is_none())
+            .map(|m| m.name);
+        for w in lock(&WS).iter_mut().filter(|w| w.monitor == name) {
+            w.monitor = to.clone().unwrap_or_default();
+        }
+    }
+
+    /// Espacios de trabajo en vivo: (número, monitor).
+    pub fn set_workspaces(&self, list: &[(i64, &str)]) {
+        *lock(&WS) = list
+            .iter()
+            .map(|(id, mon)| Workspace {
+                id: *id,
+                name: id.to_string(),
+                monitor: mon.to_string(),
+            })
+            .collect();
+    }
+
+    pub fn workspace_monitor(&self, id: i64) -> String {
+        lock(&WS)
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| w.monitor.clone())
+            .unwrap_or_default()
     }
 
     /// Lee las órdenes registradas por `hyprctl`, las aplica al mundo y las devuelve.
@@ -186,6 +220,15 @@ impl Session {
                 for part in batch.split(" ; ") {
                     if let Some(rule) = part.trim().strip_prefix("keyword monitor ") {
                         self.apply_rule(rule);
+                    }
+                }
+            } else if let Some(rest) = line.strip_prefix("dispatch moveworkspacetomonitor ") {
+                let mut it = rest.split_whitespace();
+                if let (Some(sel), Some(mon)) = (it.next(), it.next()) {
+                    for w in lock(&WS).iter_mut() {
+                        if w.id.to_string() == sel || format!("name:{}", w.name) == sel {
+                            w.monitor = mon.to_string();
+                        }
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("dispatch dpms ") {

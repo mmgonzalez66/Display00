@@ -63,6 +63,7 @@ Causas habituales:
 - No hay `systemd-inhibit` ni `elogind-inhibit` (el log dice "aviso: no hay systemd-inhibit..."). Instálalo o configura `HandleLidSwitch=ignore` en `/etc/systemd/logind.conf`.
 - Tu configuración de Hyprland tiene binds `switch:on/off:Lid Switch` que interfieren; desactívalos (la app avisa).
 - Otro gestor de energía (p. ej. `hypridle`, TLP) actúa sobre la tapa.
+- **Portátiles sin ACPI** (ARM: Apple Silicon con Asahi, Snapdragon...): la tapa se lee del interruptor `SW_LID` del dispositivo de entrada (si tu usuario está en el grupo `input`) o, si no, de la propiedad `LidClosed` de logind/elogind (necesita `busctl` o `dbus-send`). Comprueba que `busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager LidClosed` responde.
 
 ## No aparece el bloqueo de pantalla al cerrar la tapa
 
@@ -106,7 +107,7 @@ Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/
 - Error de FUSE (`dlopen(): error loading libfuse.so.2`): instala FUSE 2 (`libfuse2` en Debian/Ubuntu, `fuse2` en Arch, `fuse` en Fedora), o ejecuta:
 
   ```sh
-  ./Display00_0.5.7_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.5.8_amd64.AppImage --appimage-extract-and-run
   ```
 
 - Comprueba el permiso de ejecución: `chmod +x Display00_*.AppImage`.
@@ -134,6 +135,14 @@ En Debian/Ubuntu, `apt remove display00` puede avisar de que el directorio `/usr
 ## Un monitor se configura mal al conectarlo
 
 Display00 recuerda lo último que **confirmaste** para ese monitor. Para empezar de cero, en **Ajustes → Monitores recordados** pulsa **Olvidar**. También puedes desactivar la autoconfiguración en Ajustes → Automatización. Los datos están en `~/.config/display00/monitors.json`.
+
+- **Hub MST o dock con poco ancho de banda:** si con varios monitores Hyprland no acepta el modo pedido (p. ej. baja a 60 Hz), se recuerda así **solo para esa combinación**; conectado solo o en otro sitio, el monitor vuelve a su mejor modo.
+- **Dos monitores idénticos:** se distinguen por el número de serie de su EDID, aunque los cambies de puerto. Si el EDID no trae número de serie (o es el mismo en los dos), se distinguen por el puerto: intercambiarlos de puerto intercambia sus ajustes.
+- **VRR:** si el monitor tiene el mismo VRR que `misc:vrr`, la regla lo hereda (`vrr = -1` en Lua; sin `vrr` en `hyprland.conf`) en vez de fijarlo. Los modos 2 y 3 (solo en pantalla completa) de una regla existente se conservan.
+
+## Los espacios de trabajo no vuelven a su monitor
+
+Al desconectar un monitor, Hyprland lleva sus espacios de trabajo a otra pantalla y no los devuelve al reconectarlo (ni al abrir la tapa). Con la autoconfiguración activa, `display00d` recuerda en qué monitor vivía cada espacio de trabajo y se los devuelve en cuanto vuelve a estar activo; el log del daemon muestra `espacio de trabajo N devuelto a DP-1`. Esa memoria dura lo que la sesión del daemon (no se guarda en disco) y no afecta a los espacios especiales (scratchpads). Si tienes reglas `workspace = N, monitor:...`, Hyprland ya las aplica por su cuenta.
 
 ## Las actualizaciones automáticas no funcionan
 

@@ -1,6 +1,6 @@
 # Packaging notes (for docs)
 
-Version 0.5.7. Identifier `net.apfutura.display00`.
+Version 0.5.8. Identifier `net.apfutura.display00`.
 
 ## Files
 - `src-tauri/tauri.conf.json`: bundle targets deb/rpm/appimage, metadata, extra files (`display00d` to `/usr/bin`, unit to `/usr/lib/systemd/user/display00d.service`; AppImage gets `usr/bin/display00d`).
@@ -14,7 +14,7 @@ Version 0.5.7. Identifier `net.apfutura.display00`.
 
 ## Commands
 - Build all bundles: `pnpm tauri build` -> `target/release/bundle/{deb,rpm,appimage}/`
-  (`Display00_0.5.7_amd64.deb`, `Display00-0.5.7-1.x86_64.rpm`, `Display00_0.5.7_amd64.AppImage`).
+  (`Display00_0.5.8_amd64.deb`, `Display00-0.5.8-1.x86_64.rpm`, `Display00_0.5.8_amd64.AppImage`).
 - Release assets: the three above + `display00-<ver>-linux-x86_64.tar.gz` + `SHA256SUMS`.
 - Arch: `cd packaging/arch && makepkg -si`.
 - Nix: `nix run github:mmgonzalez66/Display00`; first build needs `pnpmDeps.hash` filled in (build once, copy the `got:` hash), and `nix flake lock` to create flake.lock.

@@ -116,6 +116,34 @@ impl Monitor {
     }
 }
 
+/// Nº de serie numérico del EDID del conector (bytes 12-15), si lo tiene (no 0). Sirve
+/// para distinguir monitores idénticos cuya descripción no lleva nº de serie.
+pub fn edid_serial(name: &str) -> Option<u32> {
+    // En los tests no se consulta el hardware de la máquina.
+    if cfg!(test) || std::env::var_os("DISPLAY00_ASSUME_CONNECTORS").is_some() {
+        return None;
+    }
+    let dir = std::fs::read_dir("/sys/class/drm").ok()?;
+    dir.flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .and_then(|f| f.split_once('-'))
+                .is_some_and(|(card, conn)| card.starts_with("card") && conn == name)
+        })
+        .find_map(|e| serial_from_edid(&std::fs::read(e.path().join("edid")).ok()?))
+}
+
+/// Nº de serie de la cabecera EDID (little-endian en los bytes 12-15); 0 es "sin serie".
+pub(crate) fn serial_from_edid(edid: &[u8]) -> Option<u32> {
+    const HEADER: [u8; 8] = [0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0];
+    if edid.len() < 128 || edid[..8] != HEADER {
+        return None;
+    }
+    let serial = u32::from_le_bytes(edid[12..16].try_into().ok()?);
+    (serial != 0).then_some(serial)
+}
+
 /// ¿Existe un conector DRM físico con este nombre (`/sys/class/drm/cardN-<nombre>`)?
 /// Si no se puede leer sysfs, se asume que sí (mejor no ignorar un monitor real).
 fn connector_exists(name: &str) -> bool {
@@ -137,6 +165,18 @@ fn connector_exists(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serie_del_edid() {
+        let mut edid = vec![0u8; 128];
+        edid[..8].copy_from_slice(&[0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0]);
+        assert_eq!(serial_from_edid(&edid), None); // serie 0: sin serie
+        edid[12..16].copy_from_slice(&0x0102_0304u32.to_le_bytes());
+        assert_eq!(serial_from_edid(&edid), Some(0x0102_0304));
+        assert_eq!(serial_from_edid(&edid[..100]), None);
+        edid[0] = 1;
+        assert_eq!(serial_from_edid(&edid), None);
+    }
 
     #[test]
     fn json_tolerante() {

@@ -443,3 +443,90 @@ fn reconnecting_the_same_monitor_keeps_restoring_its_profile() {
     assert_eq!((p.x, p.conf.width), (0, 2560), "perfil sobrescrito: {p:?}");
     assert!(!s.black_screen);
 }
+
+#[test]
+fn bandwidth_limited_combination_does_not_lower_the_monitor_memory() {
+    if lid_now() == Some(Lid::Closed) {
+        return;
+    }
+    let mut s = session();
+    // El Dell se usó solo (con el portátil) a 2560x1440@144.
+    let mut db = known_db(&[laptop(), dell()]);
+    db.remember(&[laptop()]);
+    db.save().unwrap();
+    s.set(&[laptop()]);
+    let mut d = Daemon::start();
+    d.run_until(&mut s, Duration::from_secs(1), |_| false);
+    // Hub MST: con dos externos a 1440p@144 no hay ancho de banda y Hyprland deja el
+    // Dell a 60 Hz.
+    let clamp = |s: &Session| {
+        s.modify(|v| {
+            let both_fast = ["DP-1", "DP-2"].iter().all(|n| {
+                v.iter()
+                    .any(|m| m.name == *n && m.width == 2560 && m.refresh_rate > 100.0)
+            });
+            if both_fast && let Some(m) = v.iter_mut().find(|m| m.name == "DP-1") {
+                m.refresh_rate = 60.0;
+            }
+        })
+    };
+    s.modify(|v| {
+        v.push(mon("DP-1", "Dell External", 1920, 1080, 60.0, 1920, MODES));
+        v.push(mon("DP-2", "Asus External", 1920, 1080, 60.0, 3840, MODES));
+    });
+    let end = Instant::now() + Duration::from_secs(14);
+    while Instant::now() < end {
+        d.cycle(&mut s);
+        clamp(&s);
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let db = Db::load().unwrap().unwrap();
+    let k = "Asus External + Dell External + Laptop Panel";
+    assert!(
+        (db.profiles[k]["Dell External"].conf.refresh - 60.0).abs() < 1.0,
+        "la combinación recuerda lo que el hub permite: {:?}",
+        db.profiles[k]["Dell External"]
+    );
+    assert!(
+        db.monitors["Dell External"].refresh > 143.0,
+        "la memoria del monitor no debe bajar por el límite del hub: {:?}",
+        db.monitors["Dell External"]
+    );
+    assert!(!s.black_screen);
+}
+
+#[test]
+fn reconnected_monitor_gets_its_workspaces_back() {
+    if lid_now() == Some(Lid::Closed) {
+        return;
+    }
+    let mut s = session();
+    let both = vec![laptop(), dell()];
+    let mut db = known_db(&both);
+    db.remember(&[laptop()]);
+    db.save().unwrap();
+    s.set(&both);
+    s.set_workspaces(&[(1, "eDP-1"), (2, "DP-1"), (3, "DP-1")]);
+    let mut d = Daemon::start();
+    d.run_until(&mut s, Duration::from_secs(2), |_| false);
+    s.unplug("DP-1");
+    assert_eq!(s.workspace_monitor(2), "eDP-1");
+    d.run_until(&mut s, Duration::from_secs(2), |_| false);
+    // Mientras está desconectado, el 3 se queda en el portátil y el 4 nace allí.
+    s.set_workspaces(&[(1, "eDP-1"), (2, "eDP-1"), (3, "eDP-1"), (4, "eDP-1")]);
+    d.run_until(&mut s, Duration::from_secs(1), |_| false);
+    s.modify(|v| v.push(dell()));
+    let back = d.run_until(&mut s, WAIT, |s| {
+        s.workspace_monitor(2) == "DP-1" && s.workspace_monitor(3) == "DP-1"
+    });
+    assert!(back, "espacios no devueltos: {:?}", s.history);
+    assert_eq!(s.workspace_monitor(1), "eDP-1");
+    assert_eq!(s.workspace_monitor(4), "eDP-1");
+    let moves = s
+        .history
+        .iter()
+        .filter(|c| c.contains("moveworkspacetomonitor"))
+        .count();
+    assert_eq!(moves, 2, "{:?}", s.history);
+    assert!(!s.black_screen);
+}

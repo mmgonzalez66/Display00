@@ -3,6 +3,19 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.5.8] - 2026-12-16
+
+### Correcciones
+
+- **Los límites de ancho de banda de un hub MST o un dock ya no rebajan la memoria del monitor.** Si Hyprland no acepta el modo con esa combinación, se recuerda solo para ella; solo o en otro sitio, el monitor vuelve a su mejor modo.
+- **El VRR de un monitor nuevo ya no pisa `misc:vrr`.** Si coincide con el ajuste global, la regla lo hereda (`vrr = -1` en Lua; sin `vrr` en `hyprland.conf`).
+- **Dos monitores idénticos se distinguen por el número de serie del EDID**, así que conservan sus ajustes aunque cambien de puerto. Lo recordado por puerto en versiones anteriores se traslada solo.
+
+### Mejoras
+
+- **Los espacios de trabajo vuelven a su monitor** al reconectarlo o al abrir la tapa.
+- **La tapa se detecta también en portátiles sin ACPI** (ARM), mediante el interruptor `SW_LID` o logind/elogind.
+
 ## [0.5.7] - 2026-12-16
 
 ### Correcciones

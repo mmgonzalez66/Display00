@@ -14,7 +14,7 @@ fn mode_or_preferred(m: &Monitor) -> String {
 
 /// Regla Lua de un monitor (Hyprland >= 0.55).
 pub fn lua_rule(m: &Monitor) -> String {
-    lua_rule_vrr(m, u8::from(m.vrr), false)
+    lua_rule_vrr(m, i8::from(m.vrr), false)
 }
 
 /// Nombre de la variable Lua del fichero generado que dice si la interna arranca apagada.
@@ -22,7 +22,8 @@ const LID_VAR: &str = "display00_lid_off"; // debe coincidir con LID_PRELUDE
 
 /// Con `lid_guard` (solo pantalla interna activa), la regla lleva `disabled = <variable>`:
 /// con la tapa cerrada y un externo en uso, una recarga de Hyprland no la reenciende.
-fn lua_rule_vrr(m: &Monitor, vrr: u8, lid_guard: bool) -> String {
+/// `vrr` -1 sigue al ajuste global (`misc:vrr`), ver [`rule_vrr`].
+fn lua_rule_vrr(m: &Monitor, vrr: i8, lid_guard: bool) -> String {
     if m.disabled {
         return format!(
             "hl.monitor({{\n    output = {},\n    disabled = true\n}})\n",
@@ -107,10 +108,11 @@ local display00_lid_off = select(2, pcall(display00_probe)) == true
 
 /// Argumento de `hyprctl keyword monitor` (la regla clásica sin `monitor=`).
 pub fn classic_keyword(m: &Monitor) -> String {
-    classic_keyword_vrr(m, u8::from(m.vrr))
+    classic_keyword_vrr(m, i8::from(m.vrr))
 }
 
-fn classic_keyword_vrr(m: &Monitor, vrr: u8) -> String {
+/// Con `vrr` negativo la regla no lo lleva: Hyprland usa el ajuste global (`misc:vrr`).
+fn classic_keyword_vrr(m: &Monitor, vrr: i8) -> String {
     if m.disabled {
         return format!("{},disable", m.output_id());
     }
@@ -119,15 +121,19 @@ fn classic_keyword_vrr(m: &Monitor, vrr: u8) -> String {
         .as_ref()
         .map(|src| format!(",mirror,{src}"))
         .unwrap_or_default();
+    let vrr = if vrr < 0 {
+        String::new()
+    } else {
+        format!(",vrr,{vrr}")
+    };
     format!(
-        "{},{},{}x{},{},transform,{},vrr,{}{mirror}",
+        "{},{},{}x{},{},transform,{}{vrr}{mirror}",
         m.output_id(),
         mode_or_preferred(m),
         m.x,
         m.y,
         trim_float(m.scale),
         m.transform,
-        vrr
     )
 }
 
@@ -136,36 +142,65 @@ pub fn conf_rule(m: &Monitor) -> String {
     format!("monitor={}\n", classic_keyword(m))
 }
 
-/// Valor `vrr` (2 o 3: solo pantalla completa...) de la regla previa de un monitor. La
-/// app solo conoce si el VRR está activo ahora (bool), así que sin esto guardar
-/// reescribiría `vrr 2` como 0 o 1.
-fn previous_vrr(previous: &[(String, String)], m: &Monitor, lua: bool) -> Option<u8> {
+/// Valor `vrr` de la regla previa de un monitor (-1 a 3), si la tiene.
+fn previous_vrr(previous: &[(String, String)], m: &Monitor, lua: bool) -> Option<i8> {
     let rule = previous
         .iter()
         .find(|(o, _)| *o == m.output_id() || *o == m.name)?;
-    let v = if lua {
+    let v: String = if lua {
         let i = rule.1.find("vrr")?;
         rule.1[i + 3..]
             .trim_start()
             .strip_prefix('=')?
             .trim_start()
             .chars()
-            .next()?
+            .take_while(|c| *c == '-' || c.is_ascii_digit())
+            .collect()
     } else {
         let mut it = rule.1.trim().split(',').map(str::trim);
         it.find(|t| *t == "vrr")?;
-        it.next()?.chars().next()?
+        it.next()?.to_string()
     };
-    v.to_digit(10)
-        .filter(|d| matches!(d, 2 | 3))
-        .map(|d| d as u8)
+    v.parse::<i8>().ok().filter(|v| (-1..=3).contains(v))
 }
 
-fn cmd(m: &Monitor) -> MonitorCmd {
-    MonitorCmd {
-        lua: lua_rule(m),
-        classic: classic_keyword(m),
+/// Valor `vrr` de la regla de un monitor:
+/// - 2 o 3 (solo pantalla completa...) de la regla previa se conservan: la app solo sabe
+///   si el VRR está activo ahora (bool) y los reescribiría como 0 o 1.
+/// - Si el estado coincide con el que daría el ajuste global `misc:vrr` (`global`, de
+///   Hyprland), -1: la regla lo hereda en lugar de fijarlo. Con un global 2 o 3 el estado
+///   en vivo depende de si hay algo a pantalla completa, así que siempre se hereda: un
+///   monitor nuevo no anula `misc:vrr = 2` con un `vrr 0` explícito.
+/// - Si no, 0 o 1 según el estado.
+pub(crate) fn rule_vrr(vrr: bool, previous: Option<i8>, global: Option<u8>) -> i8 {
+    match (previous, global) {
+        (Some(v @ (2 | 3)), _) => v,
+        (_, Some(g)) if g >= 2 || vrr == (g == 1) => -1,
+        _ => i8::from(vrr),
     }
+}
+
+/// `misc:vrr` de la instancia de Hyprland en marcha (nunca en los tests: no se consulta
+/// la sesión real).
+fn global_vrr() -> Option<u8> {
+    // DISPLAY00_ASSUME_CONNECTORS: tests de integración (tampoco tocan la sesión real).
+    if cfg!(test) || std::env::var_os("DISPLAY00_ASSUME_CONNECTORS").is_some() {
+        return None;
+    }
+    Hyprland::discover().ok()?.global_vrr()
+}
+
+/// Reglas previas del fichero de monitores (para conservar sus valores `vrr`).
+fn file_rules() -> (Vec<(String, String)>, bool) {
+    let path = target_file();
+    let lua = path.extension().is_some_and(|e| e == "lua");
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let rules = if lua {
+        lua_blocks(&existing)
+    } else {
+        conf_lines(&existing)
+    };
+    (rules, lua)
 }
 
 fn trim_float(v: f64) -> String {
@@ -216,6 +251,16 @@ pub fn apply_partial(hypr: &Hyprland, monitors: &[Monitor]) -> Result<(), String
     // quede sin salidas a mitad del cambio.
     // Orden: pantallas normales, después las que duplican (su origen ya existe) y por
     // último las que se desactivan.
+    // El mismo `vrr` que irá al fichero: heredar el global si coincide, conservar 2/3.
+    let (rules, lua) = file_rules();
+    let global = hypr.global_vrr();
+    let cmd = |m: &Monitor| {
+        let vrr = rule_vrr(m.vrr, previous_vrr(&rules, m, lua), global);
+        MonitorCmd {
+            lua: lua_rule_vrr(m, vrr, false),
+            classic: classic_keyword_vrr(m, vrr),
+        }
+    };
     let mut cmds: Vec<MonitorCmd> = Vec::new();
     cmds.extend(
         monitors
@@ -391,6 +436,22 @@ fn conf_lines(src: &str) -> Vec<(String, String)> {
 /// Genera el contenido a guardar: reglas de los monitores conectados + reglas previas de
 /// monitores que ahora no están conectados (para no perderlas).
 pub fn render_file(monitors: &[Monitor], existing: &str, lua: bool) -> String {
+    render_file_vrr(monitors, existing, lua, None)
+}
+
+/// Contenido completo que guardaría [`save`] ahora (reglas, VRR global de la sesión y
+/// bloque de arranque sin systemd).
+pub fn render_current(monitors: &[Monitor], existing: &str, lua: bool) -> String {
+    with_autostart(&render_file_vrr(monitors, existing, lua, global_vrr()), lua)
+}
+
+/// Como [`render_file`], con el `misc:vrr` global de Hyprland (ver [`rule_vrr`]).
+pub fn render_file_vrr(
+    monitors: &[Monitor],
+    existing: &str,
+    lua: bool,
+    global_vrr: Option<u8>,
+) -> String {
     let current: Vec<String> = monitors.iter().map(Monitor::output_id).collect();
     let previous = if lua {
         lua_blocks(existing)
@@ -456,7 +517,7 @@ pub fn render_file(monitors: &[Monitor], existing: &str, lua: bool) -> String {
         s.push_str(&lid_prelude(&externals));
     }
     for m in &shown {
-        let vrr = previous_vrr(&previous, m, lua).unwrap_or(u8::from(m.vrr));
+        let vrr = rule_vrr(m.vrr, previous_vrr(&previous, m, lua), global_vrr);
         s.push_str(&if lua {
             lua_rule_vrr(m, vrr, m.is_internal() && !m.disabled)
         } else {
@@ -619,7 +680,7 @@ pub fn save(monitors: &[Monitor]) -> Result<PathBuf, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("No se pudo leer {}: {e}", path.display())),
     };
-    let content = with_autostart(&render_file(monitors, &existing, lua), lua);
+    let content = render_current(monitors, &existing, lua);
     if content == existing {
         return Ok(path); // sin cambios: no se escribe nada (ni copia de seguridad)
     }
@@ -952,6 +1013,37 @@ pub fn add_include_in(dir: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vrr_hereda_el_global_si_coincide() {
+        // Sin regla previa: igual que el global → se hereda; distinto → explícito.
+        assert_eq!(rule_vrr(false, None, Some(0)), -1);
+        assert_eq!(rule_vrr(true, None, Some(1)), -1);
+        assert_eq!(rule_vrr(true, None, Some(0)), 1);
+        assert_eq!(rule_vrr(false, None, Some(2)), -1);
+        assert_eq!(rule_vrr(true, None, Some(3)), -1);
+        // Sin saber el global: explícito, como antes.
+        assert_eq!(rule_vrr(true, None, None), 1);
+        // Modos 2/3 (solo pantalla completa) de una regla previa se conservan.
+        assert_eq!(rule_vrr(true, Some(2), Some(0)), 2);
+        assert_eq!(rule_vrr(false, Some(3), None), 3);
+        let m = mon("DP-1", "Dell", 0);
+        assert!(!classic_keyword_vrr(&m, -1).contains("vrr"));
+        assert!(classic_keyword_vrr(&m, 1).ends_with(",vrr,1"));
+        assert!(lua_rule_vrr(&m, -1, false).contains("vrr = -1"));
+        // Se relee lo escrito: -1 en Lua, ausencia en clásico.
+        let lua = render_file_vrr(std::slice::from_ref(&m), "", true, Some(0));
+        assert!(lua.contains("vrr = -1"), "{lua}");
+        let classic = render_file_vrr(std::slice::from_ref(&m), "", false, Some(0));
+        assert!(!classic.contains("vrr"), "{classic}");
+        let kept = render_file_vrr(
+            &[m],
+            "monitor=desc:Dell,1920x1080@60,0x0,1,vrr,2\n",
+            false,
+            Some(0),
+        );
+        assert!(kept.contains("vrr,2"), "{kept}");
+    }
 
     fn mon(name: &str, desc: &str, x: i32) -> Monitor {
         serde_json::from_value(serde_json::json!({

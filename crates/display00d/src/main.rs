@@ -100,6 +100,8 @@ impl ReloadLimiter {
 
 enum Msg {
     Event,
+    /// Se creó o movió un espacio de trabajo: solo se anota dónde vive.
+    Workspace,
     Reload,
     Closed,
 }
@@ -232,6 +234,8 @@ fn event_msg(event: &str) -> Option<Msg> {
         Some(Msg::Reload)
     } else if name.starts_with("monitoradded") || name.starts_with("monitorremoved") {
         Some(Msg::Event)
+    } else if name == "createworkspace" || name == "moveworkspace" {
+        Some(Msg::Workspace)
     } else {
         None
     }
@@ -321,6 +325,7 @@ fn run_session(hypr: Hyprland, inhibitor: &mut Inhibitor) {
             log("reanudación detectada: se revisan las pantallas");
             recheck = Some(Instant::now() + Duration::from_secs(3));
         }
+        let workspace_event = matches!(received, Ok(Msg::Workspace));
         match received {
             Ok(first @ (Msg::Event | Msg::Reload)) => {
                 // Los docks y adaptadores generan ráfagas de eventos: agrupar.
@@ -345,6 +350,7 @@ fn run_session(hypr: Hyprland, inhibitor: &mut Inhibitor) {
                     match m {
                         Msg::Reload => reload = true,
                         Msg::Event => {}
+                        Msg::Workspace => continue, // el `step` del final ya los mira
                         Msg::Closed => {
                             log("Hyprland se ha cerrado");
                             return;
@@ -374,7 +380,12 @@ fn run_session(hypr: Hyprland, inhibitor: &mut Inhibitor) {
                 log("Hyprland se ha cerrado");
                 return;
             }
-            Err(RecvTimeoutError::Timeout) => {
+            // Un evento de espacio de trabajo no debe retrasar las comprobaciones periódicas
+            // (tapa, reloj del modo tapa): sigue el mismo camino que una espera agotada.
+            Ok(Msg::Workspace) | Err(RecvTimeoutError::Timeout) => {
+                if workspace_event && settings.auto_configure {
+                    d.auto.workspaces_changed(&d.hypr);
+                }
                 let wake_due = d.clamshell.next_wake().is_some_and(|t| t <= Instant::now());
                 let recheck_due = recheck.is_some_and(|t| t <= Instant::now());
                 if recheck_due {
@@ -887,6 +898,27 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eventos_que_interesan() {
+        assert!(matches!(event_msg("monitoradded>>DP-1"), Some(Msg::Event)));
+        assert!(matches!(
+            event_msg("monitorremovedv2>>1,DP-1,x"),
+            Some(Msg::Event)
+        ));
+        assert!(matches!(event_msg("configreloaded>>"), Some(Msg::Reload)));
+        assert!(matches!(
+            event_msg("createworkspace>>4"),
+            Some(Msg::Workspace)
+        ));
+        assert!(matches!(
+            event_msg("moveworkspace>>4,DP-1"),
+            Some(Msg::Workspace)
+        ));
+        // Las v2 duplican a las anteriores: un solo aviso por cambio.
+        assert!(event_msg("createworkspacev2>>4,4").is_none());
+        assert!(event_msg("workspace>>4").is_none());
+    }
 
     #[test]
     fn planificador_primera_consulta_y_estado() {

@@ -106,7 +106,10 @@ pub fn lua_quote(s: &str) -> String {
 const HYPRCTL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Ejecuta un comando con tiempo máximo: devuelve (éxito, stdout, stderr).
-fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<(bool, String, String), String> {
+pub(crate) fn run_with_timeout(
+    mut cmd: Command,
+    timeout: Duration,
+) -> Result<(bool, String, String), String> {
     use std::process::Stdio;
     let mut child = cmd
         .stdin(Stdio::null())
@@ -147,6 +150,30 @@ fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<(bool, String
         out.join().unwrap_or_default(),
         err.join().unwrap_or_default(),
     ))
+}
+
+/// Espacio de trabajo en vivo (`j/workspaces`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Workspace {
+    pub id: i64,
+    pub name: String,
+    /// Nombre del monitor que lo muestra.
+    pub monitor: String,
+}
+
+impl Workspace {
+    /// Los especiales (scratchpads) no pertenecen a un monitor concreto.
+    pub fn is_special(&self) -> bool {
+        self.id < 0 && self.name.starts_with("special")
+    }
+    /// Selector para los dispatchers: el número o `name:<nombre>`.
+    pub fn selector(&self) -> String {
+        if self.id > 0 {
+            self.id.to_string()
+        } else {
+            format!("name:{}", self.name)
+        }
+    }
 }
 
 /// Una orden de monitor en los dos dialectos.
@@ -378,6 +405,42 @@ impl Hyprland {
                 batch_error(&out).map_or(Ok(()), Err)
             }
         }
+    }
+
+    /// Espacios de trabajo en vivo.
+    pub fn workspaces(&self) -> Result<Vec<Workspace>, String> {
+        let json = self.request("j/workspaces")?;
+        serde_json::from_str(&json).map_err(|e| format!("j/workspaces: {e}"))
+    }
+
+    /// Lleva un espacio de trabajo (selector de [`Workspace::selector`]) a un monitor.
+    pub fn move_workspace(&self, workspace: &str, monitor: &str) -> Result<(), String> {
+        match self.flavor() {
+            Flavor::Lua => self.eval(&format!(
+                "hl.dispatch(hl.dsp.workspace.move({{ workspace = {}, monitor = {} }}))",
+                lua_quote(workspace),
+                lua_quote(monitor)
+            )),
+            Flavor::Classic => {
+                let out =
+                    self.hyprctl(&["dispatch", "moveworkspacetomonitor", workspace, monitor])?;
+                if out.is_empty() || out == "ok" {
+                    Ok(())
+                } else {
+                    Err(out)
+                }
+            }
+        }
+    }
+
+    /// Valor global de `misc:vrr` (0-3), si Hyprland lo informa.
+    pub fn global_vrr(&self) -> Option<u8> {
+        let json = self.request("j/getoption misc:vrr").ok()?;
+        let v: serde_json::Value = serde_json::from_str(&json).ok()?;
+        v.get("int")?
+            .as_u64()
+            .filter(|v| *v <= 3)
+            .and_then(|v| u8::try_from(v).ok())
     }
 
     /// Enciende o apaga una pantalla (DPMS).
