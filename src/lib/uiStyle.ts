@@ -1,12 +1,13 @@
-/** Estilo de interfaz: "vision" (tarjetas de cristal flotantes) o "clasico" (diseño original). */
+/** Estilo de interfaz: "vision" (tarjetas de cristal flotantes), "anime" (dibujo cel, con una escena en cada pantalla) o "clasico" (diseño original). */
 import { useEffect, useRef, useState } from "react";
 import { fadeThemeChange } from "./motion.ts";
 
-export type UiStyle = "vision" | "clasico";
+export type UiStyle = "vision" | "anime" | "clasico";
 export interface UiStyleDef { id: UiStyle; name: string; description: string }
 
 export const UI_STYLES: readonly UiStyleDef[] = [
   { id: "vision", name: "Vision", description: "Paneles de cristal flotantes sobre fondo azul noche." },
+  { id: "anime", name: "Anime", description: "Dibujo de línea y color plano, con cielo y una escena en cada pantalla." },
   { id: "clasico", name: "Clásico", description: "El diseño original, plano y compacto." },
 ];
 
@@ -17,7 +18,7 @@ const EVENT = "display00-uistyle";
 export function normalizeUiStyle(v: unknown): UiStyle {
   if (typeof v !== "string") return DEFAULT_UI_STYLE;
   const s = v.trim().toLowerCase();
-  if (s === "vision") return "vision";
+  if (s === "vision" || s === "anime") return s;
   if (s === "clasico" || s === "clásico" || s === "classic") return "clasico";
   return DEFAULT_UI_STYLE;
 }

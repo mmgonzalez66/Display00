@@ -179,6 +179,11 @@ export const THEMES: readonly ThemeDef[] = [
   },
   { id: "claro", name: "Claro", description: "Limpio y luminoso para el día.", category: "clasicos", scheme: "light", tokens: CLARO },
   {
+    id: "verano", name: "Noche de verano", description: "Azul tinta con amarillo de farolillo.", category: "anime", scheme: "dark",
+    tokens: build("dark", P("#151a45", "#0f1336", "#1b2156", "#232a68", "#2c347a", "#343d88", "#4b56ab",
+      "#f6f3e6", "#cdd0ee", "#a3a9d8", "#ffd02e", "#ffdd66", "#12163a", "#6fe0a3", "#ffb86b", "#ff8f8a", "#ffd02e", "#ff7a6b")),
+  },
+  {
     id: "sakura", name: "Sakura", description: "Pétalos pastel y acentos rosados.", category: "anime", scheme: "light", decor: "sakura",
     tokens: build("light", P("#fdf2f5", "#fbe9ef", "#ffffff", "#fff7f9", "#fbe6ec", "#f3d4de", "#e6b9c8",
       "#3b1f2b", "#62404f", "#86606f", "#c2306b", "#a82459", "#ffffff", "#2f7d4f", "#9a5b07", "#c62828", "#f48fb1", "#c792ea")),

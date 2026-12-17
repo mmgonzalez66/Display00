@@ -3,6 +3,13 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.5.10] - 2026-12-17
+
+### Novedades
+
+- **Nuevo estilo de interfaz "Anime"**: dibujo de línea de tinta y color plano. Cada tema tiene su propio fondo ilustrado, minimalista y de tonos apagados (un robot gigante en Mecha, un cerezo en Sakura, un dragón en Mazmorra, un drakkar en Hielo nórdico…) y cada pantalla lleva su propia escena ilustrada. Se elige en Ajustes → Apariencia; Vision sigue siendo el predeterminado y Clásico no cambia.
+- **Nuevo tema "Noche de verano"** (categoría Anime): azul tinta con acentos amarillos, a juego con el estilo Anime.
+
 ## [0.5.9] - 2026-12-16
 
 ### Correcciones

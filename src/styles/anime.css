@@ -1,0 +1,299 @@
+/* ===========================================================================
+   Display00 · estilo "Anime": dibujo cel (línea de tinta y color plano).
+   La ventana es un paisaje en tres planos, distinto en cada tema, y cada pantalla, una escena.
+   Todo va bajo [data-ui="anime"]. Los controles usan los tokens del tema.
+   Movimiento: solo transform/translate/scale y opacity (WebKitGTK repinta lo demás
+   en el hilo principal) y sin bucles: en reposo no se anima nada.
+   =========================================================================== */
+
+[data-ui="anime"] {
+  --gap: 14px;
+  --ink: #12163a;            /* contorno de las piezas grandes */
+  --line: var(--ink);        /* contorno de los controles */
+  --pop: #ffd02e;
+  --sky: linear-gradient(#8eb3d5, #aec7dc, #cbd9e4);
+  --sky-1: none;
+  --sky-2: url("../assets/anime/cielo-dia-medio.svg");
+  --sky-3: url("../assets/anime/cielo-dia-cerca.svg");
+  --cel: inset 0 -4px 0 color-mix(in srgb, var(--ink) 20%, transparent);
+  --title: "Dela Gothic One", "M PLUS Rounded 1c", system-ui, sans-serif;
+  /* Muelles amortiguados (1 - e^-zwt·cos…), muestreados: cortos para piezas pequeñas, suaves para grandes. */
+  --spring: linear(0, .091, .303, .553, .787, .97, 1.09, 1.15, 1.162, 1.143, 1.106, 1.065, 1.028, 1.001, .983, .975, .974, .978, .984, .991, .996, 1.001, 1.003, 1.004, 1.004, 1.003, 1.002, 1.001, 1);
+  --spring-soft: linear(0, .054, .179, .335, .494, .639, .761, .858, .93, .98, 1.011, 1.029, 1.037, 1.038, 1.035, 1.03, 1.024, 1.018, 1.012, 1.008, 1.004, 1.002, 1);
+}
+[data-ui="anime"][data-scheme="dark"] {
+  --ink: #070920;
+  --line: color-mix(in srgb, var(--text) 46%, var(--surface));
+  --sky: linear-gradient(#10143a, #192156, #2b3776);
+  --sky-1: url("../assets/anime/fondo-verano-1.svg");
+  --sky-2: url("../assets/anime/fondo-verano-2.svg");
+  --sky-3: url("../assets/anime/fondo-verano-3.svg");
+}
+/* Un fondo por tema (los de arriba son los de Claro y Noche de verano). El motivo va centrado en x = 600 de
+   1600 y asoma por encima y por debajo de las pantallas; a la derecha lo taparía el panel.
+   Pocas formas planas y colores cercanos a la base del tema: el fondo nunca compite con los controles. */
+[data-ui="anime"][data-theme="grafito"] { --sky: linear-gradient(#0c0c0c, #161616, #222222); --sky-1: url("../assets/anime/fondo-grafito-1.svg"); --sky-2: url("../assets/anime/fondo-grafito-2.svg"); --sky-3: url("../assets/anime/fondo-grafito-3.svg"); }
+[data-ui="anime"][data-theme="medianoche"] { --sky: linear-gradient(#0a0d18, #12182b, #1a2441); --sky-1: url("../assets/anime/fondo-medianoche-1.svg"); --sky-2: url("../assets/anime/fondo-medianoche-2.svg"); --sky-3: url("../assets/anime/fondo-medianoche-3.svg"); }
+[data-ui="anime"][data-theme="vision"] { --sky: linear-gradient(#060a22, #12113b, #211a5c); --sky-1: url("../assets/anime/fondo-vision-1.svg"); --sky-2: url("../assets/anime/fondo-vision-2.svg"); --sky-3: url("../assets/anime/fondo-vision-3.svg"); }
+[data-ui="anime"][data-theme="sakura"] { --sky: linear-gradient(#ddbdc8, #e3cfd5, #e7d8d4); --sky-1: url("../assets/anime/fondo-sakura-1.svg"); --sky-2: url("../assets/anime/fondo-sakura-2.svg"); --sky-3: url("../assets/anime/fondo-sakura-3.svg"); }
+[data-ui="anime"][data-theme="mecha"] { --sky: linear-gradient(#0f091a, #1d1133, #291848); --sky-1: url("../assets/anime/fondo-mecha-1.svg"); --sky-2: url("../assets/anime/fondo-mecha-2.svg"); --sky-3: url("../assets/anime/fondo-mecha-3.svg"); }
+[data-ui="anime"][data-theme="ronin"] { --sky: linear-gradient(#d4cbb9, #ded6c7, #d0c6b2); --sky-1: url("../assets/anime/fondo-ronin-1.svg"); --sky-2: url("../assets/anime/fondo-ronin-2.svg"); --sky-3: url("../assets/anime/fondo-ronin-3.svg"); }
+[data-ui="anime"][data-theme="bosque"] { --sky: linear-gradient(#bccdae, #d4dcc3, #c0cfaf); --sky-1: url("../assets/anime/fondo-bosque-1.svg"); --sky-2: url("../assets/anime/fondo-bosque-2.svg"); --sky-3: url("../assets/anime/fondo-bosque-3.svg"); }
+[data-ui="anime"][data-theme="espacio"] { --sky: linear-gradient(#060b18, #0a1529, #10213d); --sky-1: url("../assets/anime/fondo-espacio-1.svg"); --sky-2: url("../assets/anime/fondo-espacio-2.svg"); --sky-3: url("../assets/anime/fondo-espacio-3.svg"); }
+[data-ui="anime"][data-theme="neon"] { --sky: linear-gradient(#0a0614, #1c0c31, #3f1437); --sky-1: url("../assets/anime/fondo-neon-1.svg"); --sky-2: url("../assets/anime/fondo-neon-2.svg"); --sky-3: url("../assets/anime/fondo-neon-3.svg"); }
+[data-ui="anime"][data-theme="terminal"] { --sky: linear-gradient(#030b05, #041007, #061a0b); --sky-1: url("../assets/anime/fondo-terminal-1.svg"); --sky-2: url("../assets/anime/fondo-terminal-2.svg"); --sky-3: url("../assets/anime/fondo-terminal-3.svg"); }
+[data-ui="anime"][data-theme="mazmorra"] { --sky: linear-gradient(#15100b, #231b12); --sky-1: url("../assets/anime/fondo-mazmorra-1.svg"); --sky-2: url("../assets/anime/fondo-mazmorra-2.svg"); --sky-3: url("../assets/anime/fondo-mazmorra-3.svg"); }
+[data-ui="anime"][data-theme="synthwave"] { --sky: linear-gradient(#130925, #2b1140, #5a2756); --sky-1: url("../assets/anime/fondo-synthwave-1.svg"); --sky-2: url("../assets/anime/fondo-synthwave-2.svg"); --sky-3: url("../assets/anime/fondo-synthwave-3.svg"); }
+[data-ui="anime"][data-theme="pixel"] { --sky: linear-gradient(#171728, #212142, #282854); --sky-1: url("../assets/anime/fondo-pixel-1.svg"); --sky-2: url("../assets/anime/fondo-pixel-2.svg"); --sky-3: url("../assets/anime/fondo-pixel-3.svg"); }
+[data-ui="anime"][data-theme="vampiro"] { --sky: linear-gradient(#0d0406, #21070d, #380a14); --sky-1: url("../assets/anime/fondo-vampiro-1.svg"); --sky-2: url("../assets/anime/fondo-vampiro-2.svg"); --sky-3: url("../assets/anime/fondo-vampiro-3.svg"); }
+[data-ui="anime"][data-theme="hielo"] { --sky: linear-gradient(#abc3d8, #c9d7e2, #d4dee5); --sky-1: url("../assets/anime/fondo-hielo-1.svg"); --sky-2: url("../assets/anime/fondo-hielo-2.svg"); --sky-3: url("../assets/anime/fondo-hielo-3.svg"); }
+/* Pixel, Terminal y Rōnin conservan su tipografía y sus esquinas (themes.css). */
+[data-ui="anime"]:not([data-theme="pixel"], [data-theme="terminal"], [data-theme="ronin"]) {
+  --r-xs: 6px; --r-sm: 9px; --r-md: 11px; --r-lg: 14px; --r-xl: 20px;
+}
+[data-ui="anime"]:is([data-theme="pixel"], [data-theme="terminal"], [data-theme="ronin"]) { --title: var(--font); }
+[data-ui="anime"]:not([data-theme="pixel"], [data-theme="terminal"]) { --font: "M PLUS Rounded 1c", system-ui, sans-serif; }
+
+/* ------------------------------------------------- La escena de cada pantalla
+   La reciben la tarjeta y, por la elegida, toda la ventana (cabecera del panel y --pan,
+   hacia dónde mira la cámara). En el lienzo hay 3 <div> antes de la primera tarjeta. */
+[data-ui="anime"] :where(.app, .monitor:nth-of-type(4n)) { --far: url("../assets/anime/mar-lejos.svg"); --near: url("../assets/anime/mar-cerca.svg"); }
+[data-ui="anime"] :where(.app:has(.monitor.selected:nth-of-type(4n+1)), .monitor:nth-of-type(4n+1)) { --far: url("../assets/anime/ocaso-lejos.svg"); --near: url("../assets/anime/ocaso-cerca.svg"); }
+[data-ui="anime"] :where(.app:has(.monitor.selected:nth-of-type(4n+2)), .monitor:nth-of-type(4n+2)) { --far: url("../assets/anime/monte-lejos.svg"); --near: url("../assets/anime/monte-cerca.svg"); }
+[data-ui="anime"] :where(.app:has(.monitor.selected:nth-of-type(4n+3)), .monitor:nth-of-type(4n+3)) { --far: url("../assets/anime/noche-lejos.svg"); --near: url("../assets/anime/noche-cerca.svg"); }
+[data-ui="anime"] body:has(.monitor.selected:nth-of-type(4n+1)) { --pan: -1; }
+[data-ui="anime"] body:has(.monitor.selected:nth-of-type(4n+2)) { --pan: 1; }
+[data-ui="anime"] body:has(.monitor.selected:nth-of-type(4n+3)) { --pan: -2; }
+
+@keyframes anime-cloud { from { transform: translateY(46%); } }
+@keyframes anime-top { from { opacity: 0; transform: translateY(-70px); } }
+@keyframes anime-side { from { opacity: 0; transform: translateX(120px) rotate(3deg); } }
+@keyframes anime-enter { from { opacity: 0; transform: translateY(70px) rotate(5deg) scale(.5); } }
+@keyframes anime-pop { from { opacity: 0; scale: .4; transform: translateY(50px) rotate(-6deg); } }
+@keyframes anime-rise { from { opacity: 0; transform: translateY(46px) rotate(-1.5deg) scale(.86); } }
+/* Impacto: se encoge, se estira y asienta. */
+@keyframes anime-hit { 0% { transform: scale(.9, .84); } 22% { transform: scale(1.07, 1.1); } 46% { transform: scale(.985, .97); } 70% { transform: scale(1.01); } }
+@keyframes anime-lines { 0% { opacity: 1; transform: scale(.72); } 60% { opacity: 1; } 100% { opacity: 0; transform: scale(1.22); } }
+@keyframes anime-near { from { transform: translateX(22%) scale(1.25); } }
+@keyframes anime-wipe { from { transform: none; } to { transform: translateX(-130%); } }
+
+/* --------------------------------------------------------------- El fondo
+   Sustituye a los decorados de themes.css. */
+[data-ui="anime"] body::after { content: none; }
+[data-ui="anime"] body { background: var(--sky) fixed; }
+[data-ui="anime"] .app { position: relative; isolation: isolate; overflow: clip; padding: var(--gap) var(--gap) 0; gap: var(--gap); }
+[data-ui="anime"] :is(body, .app)::before,
+[data-ui="anime"] .app::after {
+  content: ""; position: fixed; inset: -2% -5% 0; z-index: -1; pointer-events: none; opacity: 1;
+  background: var(--sky-1) bottom / cover no-repeat;
+  translate: calc(var(--pan, 0) * .5%); transition: translate 1.4s cubic-bezier(.22, 1, .36, 1);
+  animation: anime-cloud 1s cubic-bezier(.16, 1, .3, 1) backwards;
+}
+[data-ui="anime"] .app::before { background-image: var(--sky-2); translate: calc(var(--pan, 0) * 1.1%); animation-duration: 1.3s; }
+[data-ui="anime"] .app::after { background-image: var(--sky-3); translate: calc(var(--pan, 0) * 2.2%); animation-duration: 1.6s; }
+
+/* ------------------------------------------------------------------ Base */
+[data-ui="anime"] :is(.panel-title h2, .dlg-head h2, .modal h2) { font-family: var(--title); font-weight: 400; letter-spacing: 0; }
+[data-ui="anime"] :is(h3, strong) { font-weight: 800; }
+[data-ui="anime"] .content { gap: var(--gap); padding-bottom: var(--gap); }
+[data-ui="anime"] button:not(.icon, .ghost, .tab, .tq-item, .tp-card, .tp-chip, .settings-tab, .dlg-close, .segmented button, .tabs button) {
+  border: 2.5px solid var(--line); font-weight: 800; box-shadow: var(--cel); transition: transform .45s var(--spring);
+}
+[data-ui="anime"] button.primary:not(:disabled) { border-color: var(--ink); }
+[data-ui="anime"] button:active:not(:disabled, .tab, .settings-tab, .segmented button, .tabs button) { transform: scale(.92, .86); transition-duration: .08s; }
+[data-ui="anime"] button:not(.icon, .ghost, .tab):focus-visible { box-shadow: 0 0 0 3px var(--accent-ring), var(--cel); }
+
+/* ---------------------------------------------------------- El lienzo */
+[data-ui="anime"] .canvas { contain: none; overflow: visible; background: none; z-index: 0; }
+[data-ui="anime"] .canvas-grid { display: none; }
+[data-ui="anime"] .canvas-hint, [data-ui="anime"] .canvas-empty p {
+  width: fit-content; max-width: 92%; margin: 0 auto; padding: 8px 18px; text-wrap: balance; font-weight: 500;
+  color: var(--text); background: var(--surface); border: 2.5px solid var(--ink); border-radius: var(--r-xl);
+}
+[data-ui="anime"] .canvas-hint { top: 2px; animation: anime-top .7s var(--spring-soft) .5s backwards; }
+
+/* Las pantallas: pegatinas con línea de tinta, borde blanco y una escena en dos planos. */
+[data-ui="anime"] .monitor {
+  --bezel: 3px; --chin: 3px; --bezel-c: #12163a; --tile-shadow: 0 0 0 0 transparent;
+  contain: layout; border-radius: var(--r-lg); background: none; box-shadow: none; color: #fff;
+  animation: anime-enter .8s var(--spring-soft) .15s backwards; animation-composition: add;
+}
+[data-ui="anime"] .monitor + .monitor { animation-delay: .24s; }
+[data-ui="anime"] .monitor + .monitor + .monitor { animation-delay: .33s; }
+[data-ui="anime"] .canvas.animate .monitor:not(.dragging, .following) { transition: transform .6s var(--spring-soft); }
+[data-ui="anime"] .monitor.selected { z-index: 1; }
+[data-ui="anime"] .monitor.dragging { z-index: 4; }
+[data-ui="anime"] .monitor-screen {
+  isolation: isolate; align-items: flex-start; justify-content: flex-end; gap: 2px; padding: 0 12px 20px; text-align: left;
+  border: 4px solid #fff; border-radius: calc(var(--r-lg) - 3px); outline: 3px solid var(--bezel-c);
+  background: var(--far) center / cover; box-shadow: none; transition: transform .5s var(--spring);
+}
+[data-ui="anime"] .monitor-screen::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--near) center / cover; transition: transform .5s var(--spring-soft);
+}
+[data-ui="anime"] .monitor:hover:not(.selected) .monitor-screen { transform: scale(1.015) rotate(-.4deg); }
+[data-ui="anime"] .monitor:hover .monitor-screen::before { transform: scale(1.05); }
+[data-ui="anime"] .monitor.selected .monitor-screen { border-color: var(--pop); animation: anime-hit .5s cubic-bezier(.3, .7, .4, 1); }
+[data-ui="anime"] .monitor.selected .monitor-screen::before { animation: anime-near .8s var(--spring-soft); }
+[data-ui="anime"] .monitor.dragging .monitor-screen { transform: rotate(-2deg) scale(1.04); }
+[data-ui="anime"] .monitor:focus-visible { box-shadow: 0 0 0 5px var(--accent-ring); }
+/* Líneas de acción al elegirla: salen de detrás y desaparecen. */
+[data-ui="anime"] .monitor.selected:not(.disabled, .mirror)::before {
+  content: ""; position: absolute; inset: -34% -30%; z-index: -1; pointer-events: none; opacity: 0;
+  background: url("../assets/anime/lineas.svg") center / 100% 100% no-repeat;
+  animation: anime-lines .48s cubic-bezier(.16, 1, .3, 1);
+}
+[data-ui="anime"] .monitor :is(.monitor-name, .monitor-info, .monitor-port, .monitor-pos, .monitor-rot) {
+  color: #fff; -webkit-text-stroke: 4px #12163a; paint-order: stroke fill; stroke-linejoin: round;
+}
+[data-ui="anime"] .monitor-name { padding: 0 3px; margin-left: -3px; font: 400 clamp(14px, 6.8cqi, 30px) / 1.2 var(--title); letter-spacing: .03em; -webkit-text-stroke-width: 6px; }
+[data-ui="anime"] .monitor-info { align-items: flex-start; font-weight: 800; padding: 0 3px; margin-left: -3px; }
+[data-ui="anime"] :is(.monitor-port, .monitor-pos) { font-family: var(--font); font-weight: 800; font-size: 11px; padding: 0 3px; }
+[data-ui="anime"] .monitor.focused .monitor-screen::after { width: 10px; height: 10px; background: var(--pop); box-shadow: 0 0 0 2.5px #12163a; }
+[data-ui="anime"] .monitor:is(.disabled, .mirror) { opacity: 1; outline: 0; }
+[data-ui="anime"] .monitor.mirror { z-index: 2; }
+[data-ui="anime"] .monitor:is(.disabled, .mirror) .monitor-screen {
+  border-style: dashed; background: repeating-linear-gradient(-45deg, #39406e 0 10px, #2e3460 10px 20px);
+}
+[data-ui="anime"] .monitor:is(.disabled, .mirror) .monitor-screen::before { content: none; }
+
+[data-ui="anime"] .guide { background: var(--pop); opacity: 1; box-shadow: 0 0 0 1.5px var(--ink); }
+
+/* -------------------------------------------------------- Barra superior */
+[data-ui="anime"] .topbar { position: relative; z-index: 2; height: 60px; padding: 0 8px 0 4px; background: none; border: 0; animation: anime-top .7s var(--spring-soft) backwards; }
+[data-ui="anime"] .brand h1 { font-size: 23px; font-weight: 800; letter-spacing: 0; color: #fff; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; }
+[data-ui="anime"] .logo { width: 36px; height: 36px; border: 2.5px solid var(--ink); box-shadow: none; transition: transform .6s var(--spring); }
+[data-ui="anime"] .brand:hover .logo { transform: rotate(-12deg) scale(1.15); }
+/* Paralelogramos: la pieza se inclina y su contenido se endereza. */
+[data-ui="anime"] :is(.monitor-tabs, .actions) {
+  height: 48px; padding: 0 5px; align-items: center; transform: skewX(-10deg);
+  background: var(--surface); border: 2.5px solid var(--ink); border-radius: var(--r-md); box-shadow: var(--cel);
+}
+[data-ui="anime"] .tab > *, [data-ui="anime"] .actions button > * { transform: skewX(10deg); }
+[data-ui="anime"] .monitor-tabs { flex: 0 1 auto; margin: 0 auto; justify-content: flex-start; }
+[data-ui="anime"] .tab { height: 34px; padding: 0 16px; font-weight: 800; color: var(--text-2); }
+[data-ui="anime"] .tab.active, [data-ui="anime"] .tab.active:hover:not(:disabled) { color: var(--accent-fg); }
+[data-ui="anime"]:is([data-theme="pixel"], [data-theme="terminal"]) .tab { padding: 0 9px; font-size: var(--fs-sm); } /* monoespaciada: más ancha */
+[data-ui="anime"] .tab svg { stroke-width: 2.6; transition: transform .45s var(--spring); }
+[data-ui="anime"] .tab:hover svg { transform: skewX(10deg) scale(1.25) rotate(-8deg); }
+[data-ui="anime"] .monitor-tabs > .tab-ind { border: 0; border-radius: var(--r-xs); background: var(--accent); box-shadow: none; }
+[data-ui="anime"] :is(.tab-ind, .settings-ind).ready { transition: transform .55s var(--spring), opacity var(--t-fast); }
+[data-ui="anime"] button.icon { width: 35px; height: 34px; color: var(--text-2); border-radius: var(--r-xs); }
+[data-ui="anime"] button.icon svg { stroke-width: 2.6; transition: transform .45s var(--spring); }
+[data-ui="anime"] .actions button.icon:hover:not(:disabled) { color: #12163a; background: var(--pop); }
+[data-ui="anime"] .actions button.icon:hover:not(:disabled) svg { transform: skewX(10deg) scale(1.22) rotate(-10deg); }
+[data-ui="anime"] .actions button.auto-btn { height: 34px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
+
+/* ------------------------------------------------------------- Avisos */
+[data-ui="anime"] :is(.error, .include-banner) {
+  position: relative; z-index: 1; margin: 0; border: 2.5px solid var(--ink); background-color: var(--surface);
+  animation: anime-top .6s var(--spring-soft) backwards;
+}
+[data-ui="anime"] .chip { font-weight: 800; }
+
+/* ------------------------------ Panel: ficha con la escena de la pantalla */
+[data-ui="anime"] .panel {
+  --t-slow: .6s;
+  position: relative; z-index: 1; gap: 0; padding: 0; scrollbar-width: none;
+  border: 2.5px solid var(--ink); border-radius: var(--r-xl);
+  animation: anime-side .8s var(--spring-soft) .1s backwards;
+}
+/* El panel se remonta al cambiar de pantalla: solo el contenido vuelve a entrar. */
+[data-ui="anime"] .content:not([data-dir="0"]) .panel { animation: none; }
+[data-ui="anime"] .panel-head { position: relative; gap: 4px; padding: 104px 22px 14px; overflow: clip; border-radius: calc(var(--r-xl) - 2.5px) calc(var(--r-xl) - 2.5px) 0 0; }
+[data-ui="anime"] .panel > .panel-head { animation: none; }
+[data-ui="anime"] .panel-head::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: 92px;
+  background: var(--near) 50% 78% / cover, var(--far) 50% 78% / cover; border-bottom: 2.5px solid var(--ink);
+}
+/* Cortinilla al cambiar de pantalla. */
+[data-ui="anime"] .content:not([data-dir="0"]) .panel-head::after {
+  content: ""; position: absolute; left: -10%; top: 0; width: 120%; height: 90px; transform: translateX(-130%);
+  background: linear-gradient(105deg, var(--pop) 88%, var(--ink) 88% 90%, #fff 90% 95%, transparent 95%);
+  animation: anime-wipe .55s cubic-bezier(.6, 0, .2, 1);
+}
+[data-ui="anime"] .panel-title h2 { font-size: 20px; line-height: 1.3; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+[data-ui="anime"] .panel-sub { font-weight: 500; }
+[data-ui="anime"] :is(.panel > .toggle, .panel-body, .panel > .card, .meta-details) { margin-inline: 22px; }
+[data-ui="anime"] .panel-body { gap: 0; }
+[data-ui="anime"] .panel-section, [data-ui="anime"] .panel-section:not(:first-child) { gap: 10px; padding: 18px 0 0; border: 0; }
+/* Título con el trazo de rotulador debajo. */
+[data-ui="anime"] .section-title, [data-ui="anime"] .card h3 {
+  width: fit-content; padding: 0 6px 0 2px; font-size: 15px; font-weight: 800;
+  background: linear-gradient(color-mix(in srgb, var(--pop) 80%, transparent) 0 0) 0 88% / 100% 7px no-repeat;
+}
+[data-ui="anime"][data-scheme="dark"] :is(.section-title, .card h3) { background-size: 100% 3px; background-position: 0 100%; }
+[data-ui="anime"] .panel .toggle { align-items: center; padding-block: 10px; }
+[data-ui="anime"] .panel-section > .row:not(fieldset) { flex-direction: column; gap: 8px; }
+[data-ui="anime"] .panel-section .row:not(fieldset) > .field, [data-ui="anime"] .panel-section > .field {
+  flex: none; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px;
+}
+[data-ui="anime"] .field > span { font-size: var(--fs-md); line-height: 1.25; }
+[data-ui="anime"] :is(select, input:not([type="checkbox"], [type="radio"])) {
+  height: 36px; line-height: 31px; border: 2.5px solid var(--line); border-radius: var(--r-sm); background-color: var(--surface); box-shadow: none; font-weight: 800;
+}
+[data-ui="anime"] .panel-section .field:has(> select) > span { flex: 1 1 0; min-width: min-content; }
+[data-ui="anime"] .panel-section .field select {
+  appearance: none; flex: 0 1 67%; min-width: 0; padding: 0 22px 0 9px; cursor: pointer; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='%238b8fa8'%3E%3Cpath d='M1.5 3.5h9L6 9.5z'/%3E%3C/svg%3E") right 7px center / 10px no-repeat;
+}
+[data-ui="anime"] .panel-section > fieldset.row input { width: 100%; min-width: 0; }
+[data-ui="anime"] :is(select, input):hover:not(:disabled) { border-color: var(--accent); }
+[data-ui="anime"] :is(select, input):focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+[data-ui="anime"] .field.changed :is(select, input) { border-color: var(--warning); }
+[data-ui="anime"] .field input.invalid { border-color: var(--danger); }
+[data-ui="anime"] .panel > .card { margin-top: 22px; padding: 0; background: none; border: 0; border-radius: 0; }
+[data-ui="anime"] .meta-details { border: 0; padding-block: 20px; }
+
+/* --------------------------------- Interruptores y control segmentado */
+[data-ui="anime"] .toggle-track { width: 48px; height: 27px; margin: 0; border: 2.5px solid var(--line); }
+[data-ui="anime"] .toggle-track::after { top: 2px; left: 2px; width: 18px; height: 18px; box-shadow: inset -2px -2px 0 rgba(18, 22, 58, .22); transition: transform .5s var(--spring), width .15s var(--ease-out); }
+[data-ui="anime"] .toggle:active .toggle-track::after { width: 24px; }
+[data-ui="anime"] .toggle input:checked + .toggle-track::after { transform: translateX(21px); background: var(--accent-fg); }
+[data-ui="anime"] .toggle:active input:checked + .toggle-track::after { transform: translateX(15px); }
+[data-ui="anime"] .segmented { border: 2.5px solid var(--line); background: var(--surface); }
+[data-ui="anime"] .segmented::before { border-radius: var(--r-xs); background: var(--accent); box-shadow: none; transition: transform .55s var(--spring), opacity var(--t-fast); }
+[data-ui="anime"] .segmented button { height: 30px; font-weight: 800; transition: none; }
+[data-ui="anime"] .segmented button.active, [data-ui="anime"] .segmented button.active:hover:not(:disabled) { color: var(--accent-fg); }
+
+/* ------------------------------------------ Barra de acciones y avisos
+   Se centran con `translate` para que `scale` no arrastre la posición. */
+[data-ui="anime"] .action-bar {
+  bottom: 34px; transform: none; translate: calc(-50% - (var(--panel-w) + var(--gap)) / 2) 0;
+  max-width: calc(100vw - var(--panel-w) - 4 * var(--gap));
+  padding: 9px 9px 9px 20px; font-weight: 800; color: #12163a;
+  background: var(--pop); border: 3px solid #12163a; border-radius: var(--r-lg); box-shadow: inset 0 -5px 0 #f0ab12;
+}
+[data-ui="anime"] .action-bar > span { color: #12163a; font-weight: 800; }
+[data-ui="anime"] .action-bar .warn { padding: 0; border: 0; background: none; }
+[data-ui="anime"] .action-bar button { height: 38px; padding: 0 16px; border-color: #12163a; background: #fff; color: #12163a; }
+[data-ui="anime"] .action-bar button.primary { background: #e0312a; color: #fff; }
+[data-ui="anime"] .toast { transform: none; translate: -50% 0; padding: 12px 20px; font-weight: 800; border: 3px solid var(--ink); border-radius: var(--r-lg); }
+[data-ui="anime"] :is(.action-bar, .toast) { animation: anime-pop .7s var(--spring); }
+
+/* ------------------------------------------------------------- Diálogos */
+[data-ui="anime"] :is(.dlg, .modal) { border: 3px solid var(--ink); border-radius: var(--r-xl); box-shadow: none; animation: anime-rise .65s var(--spring-soft); }
+[data-ui="anime"] :is(.dlg-head, .modal header) { border-bottom: 2.5px solid var(--ink); }
+[data-ui="anime"] .tq { border: 2.5px solid var(--ink); box-shadow: none; transform-origin: calc(100% - 18px) 0; animation: anime-rise .45s var(--spring-soft); }
+[data-ui="anime"] .tp-card { border: 2.5px solid var(--line); box-shadow: none; transition: transform .45s var(--spring); }
+[data-ui="anime"] .tp-card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+[data-ui="anime"] .tp-card:hover { transform: translateY(-5px) rotate(-.8deg); }
+
+/* ------------------------------------------------ Ventanas estrechas */
+@media (max-width: 760px) {
+  [data-ui="anime"] { --gap: 10px; }
+  [data-ui="anime"] .topbar { gap: 8px; }
+  [data-ui="anime"] .tab { padding: 0 11px; }
+  [data-ui="anime"] .actions { gap: 0; }
+  [data-ui="anime"] .content { margin-inline: calc(-1 * var(--gap)); }
+  [data-ui="anime"] .canvas { overflow: clip; }
+  [data-ui="anime"] .panel { margin-inline: var(--gap); padding-bottom: 84px; }
+  [data-ui="anime"] .action-bar { translate: -50% 0; max-width: calc(100vw - 24px); }
+}
+
+/* App.css ya quita animaciones y transiciones; aquí, los desplazamientos al pasar por encima. */
+@media (prefers-reduced-motion: reduce) {
+  [data-ui="anime"] :is(.logo, .tp-card, .monitor-screen, .monitor-screen::before) { transform: none !important; }
+  [data-ui="anime"] .actions button.icon:hover:not(:disabled) svg, [data-ui="anime"] .tab:hover svg { transform: skewX(10deg); }
+}

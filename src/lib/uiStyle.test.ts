@@ -1,4 +1,4 @@
-// Pruebas del estilo de interfaz (vision/clásico): pnpm test:ui
+// Pruebas del estilo de interfaz (vision/anime/clásico): pnpm test:ui
 import assert from "node:assert/strict";
 
 const g = globalThis as Record<string, unknown>;
@@ -18,11 +18,12 @@ const t = (name: string, fn: () => void) => {
 };
 
 t("el módulo importa en Node sin DOM", () => assert.equal(typeof normalizeUiStyle, "function"));
-t("UI_STYLES: ids únicos e incluye vision y clasico", () => {
+t("UI_STYLES: ids únicos e incluye vision, anime y clasico", () => {
   const ids = UI_STYLES.map((s) => s.id);
   assert.equal(new Set(ids).size, ids.length, "ids repetidos");
-  assert.ok(ids.includes("vision") && ids.includes("clasico"), "faltan estilos");
+  assert.ok(ids.includes("vision") && ids.includes("anime") && ids.includes("clasico"), "faltan estilos");
   for (const s of UI_STYLES) {
+    assert.equal(normalizeUiStyle(s.id), s.id, `${s.id}: no sobrevive a guardarse`);
     assert.ok(s.name.trim() && s.description.trim(), `${s.id}: nombre/descripción vacíos`);
   }
 });

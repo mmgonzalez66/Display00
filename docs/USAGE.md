@@ -137,6 +137,7 @@ Por HDMI, los modos que coinciden con un formato de televisión (1080p a 60/120 
 
 ## Ajustes
 
+- **Apariencia → Estilo de interfaz**: Vision (cristal), Anime (dibujo de línea y color plano, con una escena en cada pantalla) o Clásico. Se combina con cualquier tema.
 - **Apariencia → Tema**: claro, oscuro o "Sistema" (sigue al escritorio). También con el botón de la barra superior.
 - **Automatización**: autoconfiguración (Display00 gestiona tus pantallas) y configuración de los monitores al conectarlos.
 - **Actualizaciones**: versión instalada, **Buscar actualizaciones**, **Instalar ahora** y el interruptor **Actualizar automáticamente** ([cómo funciona](INSTALL.md#actualizaciones-automáticas)). Cuando hay una versión nueva que no se instala sola, aparece un aviso en la barra.

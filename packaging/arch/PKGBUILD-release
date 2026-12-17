@@ -4,7 +4,7 @@
 # desde el código (display00): el temporizador de actualización lo instala encima con
 # `pacman -U`. El de display00-bin (AUR) sale de PKGBUILD-bin.
 pkgname=display00
-pkgver=0.5.9
+pkgver=0.5.10
 pkgrel=1
 pkgdesc='Display settings manager for Hyprland (GUI + monitor/lid daemon)'
 arch=('x86_64')
