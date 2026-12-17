@@ -11,9 +11,6 @@ importers:
       '@fontsource-variable/plus-jakarta-sans':
         specifier: ^5.3.1
         version: 5.3.1
-      '@fontsource/dela-gothic-one':
-        specifier: ^5.3.1
-        version: 5.3.1
       '@fontsource/m-plus-rounded-1c':
         specifier: ^5.3.1
         version: 5.3.1
@@ -50,9 +47,6 @@ packages:
 
   '@fontsource-variable/plus-jakarta-sans@5.3.1':
     resolution: {integrity: sha512-gAU0yNCltN+rvUKNdc5KkVfI8fli4yNd9LFvxQd+EQ7qArbV9CmcfrrDQMZvKYQat6XDqpQSOVZr0OKOJopqEg==}
-
-  '@fontsource/dela-gothic-one@5.3.1':
-    resolution: {integrity: sha512-jJ64Gbz6Ta946h746y+zgSHZob1IShyQXSMaggWLtWVtFO2A7sffWSgDrPOID/+fhjO/erLjcxNM+4OW1sfeMQ==}
 
   '@fontsource/m-plus-rounded-1c@5.3.1':
     resolution: {integrity: sha512-G6Ta2plpcS/OD2h2djA3kpxeuyhd36b8WEdNpb1poyhKF7PMTFC2jTuWGb250Ds6QeIZm7hB0ztlVITgZ5E/Pw==}
@@ -460,8 +454,6 @@ packages:
 snapshots:
 
   '@fontsource-variable/plus-jakarta-sans@5.3.1': {}
-
-  '@fontsource/dela-gothic-one@5.3.1': {}
 
   '@fontsource/m-plus-rounded-1c@5.3.1': {}
 

@@ -44,7 +44,7 @@ eq(compareVersions("0.2.1", "0.3.0"), -1, "0.2.1 < 0.3.0");
 eq(compareVersions("x", "0.0.0"), 0, "basura = 0.0.0");
 
 const all = parseChangelog(readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8"));
-eq(all.map((e) => e.version), ["0.5.10", "0.5.9", "0.5.8", "0.5.7", "0.5.6", "0.5.5", "0.5.4", "0.5.3", "0.5.2", "0.5.1", "0.5.0", "0.4.9", "0.4.8", "0.4.7", "0.4.6", "0.4.5", "0.4.4", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.0", "0.2.1", "0.2.0", "0.1.0"], "CHANGELOG real: versiones");
+eq(all.map((e) => e.version), ["0.6.0", "0.5.10", "0.5.9", "0.5.8", "0.5.7", "0.5.6", "0.5.5", "0.5.4", "0.5.3", "0.5.2", "0.5.1", "0.5.0", "0.4.9", "0.4.8", "0.4.7", "0.4.6", "0.4.5", "0.4.4", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.0", "0.2.1", "0.2.0", "0.1.0"], "CHANGELOG real: versiones");
 eq(all.every((e) => e.date && e.sections.length > 0 && e.sections.every((s) => s.items.length > 0)), true, "CHANGELOG real: completo");
 
 eq(entriesSince(all, null, "0.4.0"), [], "sin lastSeen -> []");

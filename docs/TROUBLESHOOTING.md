@@ -107,7 +107,7 @@ Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/
 - Error de FUSE (`dlopen(): error loading libfuse.so.2`): instala FUSE 2 (`libfuse2` en Debian/Ubuntu, `fuse2` en Arch, `fuse` en Fedora), o ejecuta:
 
   ```sh
-  ./Display00_0.5.10_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.6.0_amd64.AppImage --appimage-extract-and-run
   ```
 
 - Comprueba el permiso de ejecución: `chmod +x Display00_*.AppImage`.

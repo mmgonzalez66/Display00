@@ -3,6 +3,13 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.6.0] - 2026-12-18
+
+### Mejoras
+
+- **Estilo "Anime" rediseñado.** Los 17 temas estrenan fondo: ilustraciones pintadas como los fondos de una película de animación (pixel art en Pixel 8-bit), minimalistas y en la paleta de cada tema, en lugar de los dibujos planos. Cada pantalla del lienzo muestra ese mismo cuadro con su propio encuadre, como el fondo de escritorio, así que toda la ventana comparte la paleta del tema.
+- **Interfaz del estilo "Anime" más sobria**: línea fina, textos sin contorno, títulos en M PLUS Rounded en lugar de Dela Gothic One, el acento del propio tema en lugar del amarillo fijo y movimientos sin rebotes.
+
 ## [0.5.10] - 2026-12-17
 
 ### Novedades

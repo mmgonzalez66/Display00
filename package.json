@@ -1,7 +1,7 @@
 {
   "name": "display00",
   "private": true,
-  "version": "0.5.10",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
-    "@fontsource/dela-gothic-one": "^5.3.1",
     "@fontsource/m-plus-rounded-1c": "^5.3.1",
     "@tauri-apps/api": "^2",
     "react": "^19.1.0",

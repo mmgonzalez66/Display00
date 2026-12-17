@@ -28,7 +28,7 @@
       mkPackage = pkgs:
         pkgs.rustPlatform.buildRustPackage (finalAttrs: {
           pname = "display00-unwrapped";
-          version = "0.5.10";
+          version = "0.6.0";
           src = self;
 
           cargoLock.lockFile = ./Cargo.lock;
@@ -37,7 +37,7 @@
             pnpm = pkgs.pnpm_10;
             inherit (finalAttrs) pname version src;
             fetcherVersion = 5;
-            hash = "sha256-BK8gMl7UcWhnVrUrCxbb5hIR1GvWx9LaCOzTmT3N+bE=";
+            hash = "sha256-mDNDUJQEFuNDmvCt5FZWx9SNW72Xhn/2LoBnp8acvgI=";
           };
 
           nativeBuildInputs = with pkgs; [
