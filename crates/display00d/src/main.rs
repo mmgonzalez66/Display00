@@ -111,6 +111,22 @@ enum Msg {
 struct Inhibitor {
     child: Option<Child>,
     warned: bool,
+    /// Programas a probar, en orden (`INHIBIT_TOOLS`; los tests ponen uno falso).
+    tools: Vec<String>,
+    /// Cuándo se lanzó el inhibidor actual.
+    since: Instant,
+    /// Caídas seguidas sin llegar a `INHIBIT_STABLE` (logind o polkit lo rechazan).
+    failures: u32,
+    /// Tras una caída, no se relanza antes de esto.
+    retry_at: Option<Instant>,
+}
+
+/// Un inhibidor que dura menos que esto cuenta como rechazado: el siguiente intento espera más.
+const INHIBIT_STABLE: Duration = Duration::from_secs(60);
+
+/// Espera antes de relanzar un inhibidor caído: 2, 4, 8... s, como mucho 5 min.
+fn inhibit_backoff(failures: u32) -> Duration {
+    Duration::from_secs(2u64.saturating_pow(failures.min(9)).min(300))
 }
 
 const PR_SET_PDEATHSIG: std::ffi::c_int = 1;
@@ -124,9 +140,24 @@ unsafe extern "C" {
 const INHIBIT_TOOLS: [&str; 2] = ["systemd-inhibit", "elogind-inhibit"];
 
 impl Inhibitor {
-    fn spawn() -> Option<Child> {
+    fn new() -> Self {
+        Self::with_tools(INHIBIT_TOOLS.iter().map(|t| t.to_string()).collect())
+    }
+
+    fn with_tools(tools: Vec<String>) -> Self {
+        Inhibitor {
+            child: None,
+            warned: false,
+            tools,
+            since: Instant::now(),
+            failures: 0,
+            retry_at: None,
+        }
+    }
+
+    fn spawn(&self) -> Option<Child> {
         use std::os::unix::process::CommandExt;
-        INHIBIT_TOOLS.iter().find_map(|tool| {
+        self.tools.iter().find_map(|tool| {
             let mut cmd = Command::new(tool);
             // SAFETY: solo llama a prctl (async-signal-safe) entre fork y exec.
             unsafe {
@@ -145,21 +176,52 @@ impl Inhibitor {
             ])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            // El motivo de un rechazo ("Access denied"...) llega al registro del servicio.
+            .stderr(Stdio::inherit())
             .spawn()
             .ok()
         })
     }
 
     fn set(&mut self, on: bool) {
+        self.set_at(on, Instant::now());
+    }
+
+    fn set_at(&mut self, on: bool, now: Instant) {
         if let Some(c) = self.child.as_mut()
-            && matches!(c.try_wait(), Ok(Some(_)))
+            && let Ok(Some(status)) = c.try_wait()
         {
-            self.child = None; // murió: se vuelve a pedir si hace falta
+            // Murió sin que lo pidiéramos: se vuelve a pedir, pero sin hacerlo en bucle.
+            self.child = None;
+            let lived = now.saturating_duration_since(self.since);
+            self.failures = if lived < INHIBIT_STABLE {
+                self.failures.saturating_add(1)
+            } else {
+                1
+            };
+            let wait = inhibit_backoff(self.failures);
+            self.retry_at = Some(now + wait);
+            let how = match status.code() {
+                Some(c) => format!("con código {c}"),
+                None => "por una señal".into(),
+            };
+            let next = if on {
+                format!("; nuevo intento en {} s", wait.as_secs())
+            } else {
+                String::new()
+            };
+            log(&format!(
+                "el inhibidor de logind terminó {how} a los {} s: la tapa no queda bloqueada \
+                 en logind{next}",
+                lived.as_secs()
+            ));
         }
         match (on, self.child.is_some()) {
-            (true, false) => match Self::spawn() {
-                Some(c) => self.child = Some(c),
+            (true, false) if self.retry_at.is_none_or(|t| now >= t) => match self.spawn() {
+                Some(c) => {
+                    self.child = Some(c);
+                    self.since = now;
+                }
                 None if !self.warned => {
                     self.warned = true;
                     log(
@@ -168,11 +230,14 @@ impl Inhibitor {
                 }
                 None => {}
             },
-            (false, true) => {
-                if let Some(mut c) = self.child.take() {
+            (false, has_child) => {
+                if has_child && let Some(mut c) = self.child.take() {
                     let _ = c.kill();
                     let _ = c.wait();
                 }
+                // Al volver a activarlo se empieza de cero.
+                self.failures = 0;
+                self.retry_at = None;
             }
             _ => {}
         }
@@ -193,7 +258,7 @@ impl Daemon {
         let lid_closed = lid::state() == Some(Lid::Closed);
 
         self.auto.note_lid(lid_closed);
-        if self.clamshell.next_wake().is_some() {
+        if self.clamshell.in_transition() {
             self.auto.hold(); // periodo de gracia / espera del modo tapa en curso
         }
         if settings.auto_configure {
@@ -976,10 +1041,7 @@ fn main() {
     watch_binary_replaced();
     watch_updates();
     rescue_crash_loop();
-    let mut inhibitor = Inhibitor {
-        child: None,
-        warned: false,
-    };
+    let mut inhibitor = Inhibitor::new();
     loop {
         let started = Instant::now();
         run_session(wait_for_hyprland(), &mut inhibitor);
@@ -993,6 +1055,47 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regresión: si logind o polkit rechazan el inhibidor, `systemd-inhibit` sale al
+    /// instante; se relanzaba en cada ciclo, en bucle y sin dejar rastro, y la tapa
+    /// seguía sin bloquearse. Ahora se espera antes de reintentar.
+    #[test]
+    fn un_inhibidor_rechazado_no_se_relanza_en_bucle() {
+        let dir = std::env::temp_dir().join(format!("d00-inhibit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let count = dir.join("count");
+        let tool = dir.join("fake-inhibit");
+        std::fs::write(
+            &tool,
+            format!("#!/bin/sh\necho x >> '{}'\nexit 1\n", count.display()),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let spawns = || {
+            std::fs::read_to_string(&count)
+                .unwrap_or_default()
+                .lines()
+                .count()
+        };
+        let mut inh = Inhibitor::with_tools(vec![tool.display().to_string()]);
+        let t0 = Instant::now();
+        let mut seen = vec![];
+        for secs in [0.0, 1.0, 1.5, 4.0] {
+            inh.set_at(true, t0 + Duration::from_secs_f64(secs));
+            // Que el falso termine (y se anote) antes del siguiente ciclo.
+            if let Some(c) = inh.child.as_mut() {
+                let _ = c.wait();
+            }
+            seen.push(spawns());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        // Primer intento, su caída a 1 s (sin relanzar), aún en espera a 1,5 s y
+        // reintento pasada la espera.
+        assert_eq!(seen, [1, 1, 1, 2]);
+    }
 
     #[test]
     fn sudo_e_no_escribe_en_el_home_del_usuario() {

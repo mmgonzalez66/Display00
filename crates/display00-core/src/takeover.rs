@@ -448,12 +448,34 @@ fn commit(edits: Vec<Edit>, backup: bool) -> Result<Vec<PathBuf>, String> {
         Ok(())
     })();
     if let Err(err) = result {
-        for (real, original) in done {
-            let _ = crate::config::write_atomic(&real, &original);
-        }
-        return Err(err);
+        let failed: Vec<String> = done
+            .into_iter()
+            .filter_map(|(real, original)| {
+                crate::config::write_atomic(&real, &original)
+                    .err()
+                    .map(|e| format!("{}: {e}", real.display()))
+            })
+            .collect();
+        return Err(rollback_error(err, &failed, &backups));
     }
     Ok(backups)
+}
+
+/// Error de [`commit`] cuando una escritura falla: si algún fichero ya escrito no se pudo
+/// devolver a su estado original (`failed`), lo dice, con las copias previas.
+fn rollback_error(err: String, failed: &[String], backups: &[PathBuf]) -> String {
+    if failed.is_empty() {
+        return err;
+    }
+    let mut msg = format!(
+        "{err}. Además, no se pudieron devolver a su estado original: {}",
+        failed.join("; ")
+    );
+    if !backups.is_empty() {
+        let list: Vec<String> = backups.iter().map(|b| b.display().to_string()).collect();
+        msg.push_str(&format!(". Copias previas: {}", list.join(", ")));
+    }
+    msg
 }
 
 /// ¿El conflicto ocupa líneas completas? Un `hl.monitor(` que empieza a mitad de línea
@@ -623,6 +645,23 @@ pub fn restore() -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regresión: si al deshacer un `commit` fallido algún fichero no se podía restaurar, el
+    /// fallo se descartaba: la configuración quedaba a medias sin que el error lo dijera.
+    #[test]
+    fn un_fallo_al_deshacer_se_cuenta_con_las_copias() {
+        let backups = [PathBuf::from("/c/a.conf.display00-bak-1")];
+        let msg = rollback_error(
+            "No se pudo escribir /c/b.conf: disco lleno".into(),
+            &["/c/a.conf: permiso denegado".into()],
+            &backups,
+        );
+        assert!(msg.starts_with("No se pudo escribir /c/b.conf"), "{msg}");
+        assert!(msg.contains("/c/a.conf: permiso denegado"), "{msg}");
+        assert!(msg.contains("/c/a.conf.display00-bak-1"), "{msg}");
+        // Si todo se restauró, el error es el original.
+        assert_eq!(rollback_error("x".into(), &[], &backups), "x");
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("d00-take-{name}-{}", std::process::id()));

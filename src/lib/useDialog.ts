@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
@@ -8,17 +8,38 @@ const FOCUSABLE =
 /** Pila de diálogos abiertos: solo el de arriba atiende el teclado. */
 const open: symbol[] = [];
 
+/** Dónde dejar el foco al cerrar si el elemento anterior ya no existe: la pantalla
+ *  seleccionada (su tarjeta y, sin lienzo, su pestaña). */
+export function focusSelectedMonitor() {
+  (document.querySelector<HTMLElement>(".monitor.selected") ??
+    document.querySelector<HTMLElement>(".monitor-tabs .tab.active"))?.focus();
+}
+
+/** Enfoca lo primero útil del diálogo: el botón marcado o el principal (si se pueden
+ *  usar), si no el primer control y, sin controles, el propio diálogo. */
+export function focusInitial(el: HTMLElement) {
+  const target =
+    el.querySelector<HTMLElement>("[autofocus]:not(:disabled), .primary:not(:disabled)") ??
+    el.querySelector<HTMLElement>(FOCUSABLE);
+  if (target) return target.focus();
+  if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+  el.focus();
+}
+
 export function useDialog<T extends HTMLElement>(onClose: () => void) {
   const ref = useRef<T>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  // El foco anterior se toma al renderizar: React aplica `autoFocus` antes que los efectos,
+  // y entonces el "anterior" sería el botón del propio diálogo (se perdía el foco al cerrar).
+  const [prev] = useState(() => document.activeElement as HTMLElement | null);
 
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
     const el = ref.current;
-    if (el && !el.contains(document.activeElement)) {
-      (el.querySelector<HTMLElement>("[autofocus], .primary") ?? el.querySelector<HTMLElement>(FOCUSABLE))?.focus();
-    }
+    // Segunda opción: lo enfocado al montar, si está fuera del diálogo. Cubre un diálogo
+    // abierto desde un menú que se cierra a la vez (el menú ya devolvió el foco a su botón).
+    const atMount = el?.contains(document.activeElement) ? null : (document.activeElement as HTMLElement | null);
+    if (el && !el.contains(document.activeElement)) focusInitial(el);
     const id = Symbol();
     open.push(id);
     const onKey = (e: KeyboardEvent) => {
@@ -48,9 +69,11 @@ export function useDialog<T extends HTMLElement>(onClose: () => void) {
     return () => {
       open.splice(open.indexOf(id), 1);
       window.removeEventListener("keydown", onKey, true);
-      prev?.focus?.();
+      const back = [prev, atMount].find((p) => p?.isConnected && p !== document.body);
+      if (back) back.focus();
+      else focusSelectedMonitor();
     };
-  }, []);
+  }, [prev]);
 
   return ref;
 }

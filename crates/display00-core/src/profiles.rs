@@ -122,6 +122,10 @@ pub struct Db {
     pub positions: BTreeMap<String, Position>,
     /// Disposición por combinación (clave: identificadores ordenados, unidos por " + ").
     pub profiles: BTreeMap<String, BTreeMap<String, Placement>>,
+    /// Monitores olvidados que el daemon no debe volver a aprender tal como están: se
+    /// tratan como nuevos la próxima vez que se conecten (ver [`Db::forget`]).
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub forgotten: BTreeSet<String>,
 }
 
 fn tmp_path(p: &std::path::Path) -> PathBuf {
@@ -251,6 +255,9 @@ impl Db {
                 },
             );
         }
+        for (id, _) in &physical {
+            self.forgotten.remove(id);
+        }
         self.profiles.insert(key(&physical), profile);
     }
 }
@@ -303,11 +310,15 @@ impl Db {
         }
     }
 
-    /// Olvida un monitor y todos los perfiles en los que aparece.
+    /// Olvida un monitor y todos los perfiles en los que aparece. Si sigue conectado, el
+    /// daemon no lo vuelve a aprender hasta el próximo cambio de pantallas conectadas (al
+    /// reconectarlo, como nuevo) o hasta que se confirme un cambio con él: los dos lo
+    /// recuerdan con [`Db::remember`].
     pub fn forget(&mut self, id: &str) {
         self.monitors.remove(id);
         self.positions.remove(id);
         self.profiles.retain(|_, p| !p.contains_key(id));
+        self.forgotten.insert(id.to_string());
     }
 }
 
@@ -560,11 +571,19 @@ pub fn plan(db: &mut Db, monitors: &[Monitor], previous: Option<&[String]>) -> P
     // Combinación nueva: componer.
     let mut desired: Vec<(String, Monitor, bool)> = Vec::new(); // (id, monitor, colocar)
     let mut new_monitors = Vec::new();
+    // Olvidados que no se han desconectado: se dejan como están (no se tratan como nuevos:
+    // no se han reconectado). Sin estado previo (recarga de Hyprland, daemon reiniciado) la
+    // combinación no se recuerda: lo "en vivo" saldría de las reglas que se olvidaron. Con
+    // un cambio real de pantallas sí, y dejan de estar olvidados (la interna de un
+    // portátil nunca se reconecta).
+    let mut forgotten_here = false;
     for (id, m) in &physical {
         let mut d = m.clone();
+        let forgotten = db.forgotten.contains(id) && previous.is_none_or(|p| p.contains(id));
+        forgotten_here |= forgotten && previous.is_none();
         if let Some(conf) = db.monitors.get(id).filter(|c| c.width > 0 && c.height > 0) {
             conf.apply_to(&mut d);
-        } else {
+        } else if !forgotten {
             if let Some((w, h, hz)) = best_mode(m) {
                 (d.width, d.height, d.refresh_rate) = (w, h, hz);
             }
@@ -572,10 +591,11 @@ pub fn plan(db: &mut Db, monitors: &[Monitor], previous: Option<&[String]>) -> P
         }
         // Un monitor desconocido (sin posición recordada) siempre se coloca sin solapar,
         // aunque no haya estado previo (daemon arrancando con él ya conectado).
-        let keep_position = match previous {
-            Some(p) => p.contains(id),
-            None => db.positions.contains_key(id) || db.monitors.contains_key(id),
-        };
+        let keep_position = forgotten
+            || match previous {
+                Some(p) => p.contains(id),
+                None => db.positions.contains_key(id) || db.monitors.contains_key(id),
+            };
         desired.push((id.clone(), d, !keep_position));
     }
 
@@ -641,7 +661,9 @@ pub fn plan(db: &mut Db, monitors: &[Monitor], previous: Option<&[String]>) -> P
     let mut desired: Vec<Monitor> = desired.into_iter().map(|(_, m, _)| m).collect();
     close_gaps(&mut desired);
     sanitize(&mut desired);
-    db.remember(&desired);
+    if !forgotten_here {
+        db.remember(&desired);
+    }
     Plan {
         desired,
         new_monitors,
@@ -1035,12 +1057,17 @@ fn pending_marker() -> PathBuf {
 }
 
 /// La app avisa de que hay (o ya no hay) un cambio pendiente de confirmar.
-pub fn mark_pending(on: bool) {
-    if on {
-        let _ = std::fs::write(pending_marker(), b"1");
+pub fn mark_pending(on: bool) -> Result<(), String> {
+    let p = pending_marker();
+    let r = if on {
+        std::fs::write(&p, b"1")
     } else {
-        let _ = std::fs::remove_file(pending_marker());
-    }
+        match std::fs::remove_file(&p) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            r => r,
+        }
+    };
+    r.map_err(|e| format!("{}: {e}", p.display()))
 }
 
 /// Antigüedad máxima de la marca para considerar el cambio aún en prueba. Debe superar con
@@ -1121,6 +1148,8 @@ pub struct AutoConfig {
     ws_home: HashMap<String, String>,
     /// Monitores activos (encendidos y sin duplicar) en el último ciclo estable.
     ws_active: Option<BTreeSet<String>>,
+    /// Último error al guardar lo aprendido (para no repetirlo en el registro).
+    learn_error: Option<String>,
 }
 
 /// Rehace la memoria por monitor de `ids` como estaba en `old` (o la quita si no había).
@@ -1283,6 +1312,12 @@ impl AutoConfig {
             }
         }
         let Ok(Some(mut db)) = Db::load() else { return };
+        // Con un monitor olvidado conectado, la combinación no se aprende (su perfil lo
+        // incluiría) hasta el próximo cambio de pantallas (ver `plan`).
+        if phys.iter().any(|(id, _)| db.forgotten.contains(id)) {
+            self.diverged = None;
+            return;
+        }
         let mut probe = Db {
             monitors: db.monitors.clone(),
             ..Db::default()
@@ -1325,7 +1360,15 @@ impl AutoConfig {
                             }
                         }
                     }
-                    if db.save().is_ok() {
+                    let saved = db.save();
+                    if let Err(e) = &saved
+                        && self.learn_error.as_ref() != Some(e)
+                    {
+                        // Se reintenta al seguir distinto; el mismo error no se repite.
+                        clamshell::log(&format!("no se pudo guardar lo aprendido ({k}): {e}"));
+                    }
+                    self.learn_error = saved.as_ref().err().cloned();
+                    if saved.is_ok() {
                         clamshell::log(&format!("configuración aprendida: {k}"));
                         // Al fichero, con el refresco recordado (120, no 119,98).
                         let mut out = monitors.to_vec();
@@ -1358,17 +1401,27 @@ impl AutoConfig {
         let mut ids: Vec<String> = phys.iter().map(|(id, _)| id.clone()).collect();
         ids.sort_unstable();
         if &ids == last {
-            self.track_workspaces(hypr, &phys);
+            self.track_workspaces(hypr, &monitors, &phys);
         }
     }
 
     /// Recuerda en qué monitor vive cada espacio de trabajo y, cuando un monitor vuelve a
     /// estar activo (reconexión, tapa abierta), le devuelve los suyos: Hyprland los movió
-    /// a otra pantalla al perderlo y no los devuelve.
-    fn track_workspaces(&mut self, hypr: &crate::ipc::Hyprland, phys: &[(String, Monitor)]) {
+    /// a otra pantalla al perderlo y no los devuelve. `live` es el estado real: en `phys`
+    /// la interna retenida por el modo tapa figura activa, pero sus espacios están en otra.
+    fn track_workspaces(
+        &mut self,
+        hypr: &crate::ipc::Hyprland,
+        live: &[Monitor],
+        phys: &[(String, Monitor)],
+    ) {
         let active: BTreeSet<String> = phys
             .iter()
-            .filter(|(_, m)| !m.disabled && m.mirror.is_none())
+            .filter(|(_, m)| {
+                live.iter()
+                    .find(|l| l.name == m.name)
+                    .is_some_and(|l| !l.disabled && l.mirror.is_none())
+            })
             .map(|(id, _)| id.clone())
             .collect();
         let gained: Vec<String> = match &self.ws_active {
@@ -1458,7 +1511,7 @@ impl AutoConfig {
         ids.sort_unstable();
         if self.last.as_ref() == Some(&ids) {
             self.learn(&monitors, skip_internal);
-            self.track_workspaces(hypr, &phys);
+            self.track_workspaces(hypr, &monitors, &phys);
             return Ok(false);
         }
         if ids.is_empty() {

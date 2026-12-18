@@ -400,6 +400,27 @@ fn control_fake_detects_circular_mirror_as_black() {
     assert!(s.black_screen);
 }
 
+/// Regresión: la app aplica la lista que devuelve la interfaz, sin `dup_desc` (no se
+/// serializa). Con dos monitores iguales sin nº de serie, `desc:` movía los dos a la vez.
+#[test]
+fn twins_applied_from_the_ui_are_addressed_by_connector() {
+    let mut s = session();
+    let (a, b) = (
+        ext("DP-1", "AOC 24G2 X", 0),
+        ext("DP-2", "AOC 24G2 X", 2560),
+    );
+    s.set(&[a.clone(), b.clone()]);
+    let mut moved = b;
+    moved.x = 3000;
+    let from_ui: Vec<Monitor> =
+        serde_json::from_str(&serde_json::to_string(&[a, moved]).unwrap()).unwrap();
+    display00_core::config::apply(&hypr(), &from_ui).unwrap();
+    let log = s.sync();
+    assert!(log.iter().all(|c| !c.contains("desc:AOC")), "{log:?}");
+    assert_eq!(s.find("DP-1").x, 0, "{log:?}");
+    assert_eq!(s.find("DP-2").x, 3000, "{log:?}");
+}
+
 /// Regresión: los intentos de aplicar se acumulaban entre conexiones del mismo monitor
 /// (Hyprland lo enciende siempre igual, así que la huella se repite) y a la tercera el
 /// daemon lo daba por "no aceptado" y sustituía el perfil por el estado por defecto.
@@ -529,4 +550,169 @@ fn reconnected_monitor_gets_its_workspaces_back() {
         .count();
     assert_eq!(moves, 2, "{:?}", s.history);
     assert!(!s.black_screen);
+}
+
+/// Regresión: «Olvidar» un monitor conectado se deshacía solo, porque a los 5 s el daemon
+/// lo volvía a aprender tal como estaba. La interfaz promete que la próxima vez que se
+/// conecte se tratará como un monitor nuevo.
+#[test]
+fn forgetting_a_connected_monitor_lasts_until_it_is_reconnected() {
+    let mut s = session();
+    let both = vec![laptop(), dell()];
+    known_db(&both).save().unwrap();
+    s.set(&both);
+    let h = hypr();
+    let mut auto = AutoConfig::default();
+    let mut run = |s: &mut Session, secs: f64| {
+        let end = Instant::now() + Duration::from_secs_f64(secs);
+        while Instant::now() < end {
+            auto.tick(&h, false).unwrap();
+            s.sync();
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    };
+    run(&mut s, 4.5); // pasado el margen tras aplicar (4 s): ya aprende
+    let mut db = Db::load().unwrap().unwrap();
+    db.forget("Dell External");
+    db.save().unwrap();
+    run(&mut s, 6.5); // más que el tiempo de aprendizaje (5 s)
+    let db = Db::load().unwrap().unwrap();
+    assert!(
+        !db.monitors.contains_key("Dell External"),
+        "se volvió a aprender: {:?}",
+        db.monitors.keys()
+    );
+    // Al reconectarlo se trata como nuevo y se recuerda.
+    s.unplug("DP-1");
+    run(&mut s, 0.5);
+    s.modify(|v| v.push(dell()));
+    run(&mut s, 0.5);
+    let db = Db::load().unwrap().unwrap();
+    assert!(
+        db.monitors.contains_key("Dell External"),
+        "{:?}",
+        db.monitors.keys()
+    );
+    assert!(db.forgotten.is_empty(), "{:?}", db.forgotten);
+    assert!(!s.black_screen);
+}
+
+/// Un monitor olvidado que sigue conectado tampoco se trata como nuevo cuando el daemon
+/// replanifica sin estado previo (recarga de Hyprland, daemon reiniciado): no se mueve ni
+/// se aprende hasta que se reconecte.
+#[test]
+fn a_forgotten_monitor_stays_put_when_hyprland_reloads() {
+    let mut s = session();
+    // A la izquierda del portátil: como monitor nuevo iría a la derecha.
+    let mut left = dell();
+    left.x = 0;
+    let mut lap = laptop();
+    lap.x = 2560;
+    let both = vec![lap, left];
+    known_db(&both).save().unwrap();
+    s.set(&both);
+    let h = hypr();
+    let mut auto = AutoConfig::default();
+    auto.tick(&h, false).unwrap();
+    s.sync();
+    let mut db = Db::load().unwrap().unwrap();
+    db.forget("Dell External");
+    db.save().unwrap();
+    auto.config_reloaded();
+    for _ in 0..3 {
+        auto.tick(&h, false).unwrap();
+        s.sync();
+    }
+    assert_eq!(s.find("DP-1").x, 0, "{:?}", s.history);
+    let db = Db::load().unwrap().unwrap();
+    assert!(
+        !db.monitors.contains_key("Dell External"),
+        "{:?}",
+        db.monitors.keys()
+    );
+    assert!(db.forgotten.contains("Dell External"), "{:?}", db.forgotten);
+}
+
+/// Regresión: la pantalla del portátil nunca se desconecta, así que olvidada esperaba una
+/// reconexión imposible y ninguna combinación con ella se volvía a aprender. Al cambiar las
+/// pantallas conectadas se recuerda tal como está (sin moverla) y deja de estar olvidada.
+#[test]
+fn a_forgotten_internal_is_learned_again_when_the_monitors_change() {
+    let mut s = session();
+    let solo = vec![laptop()];
+    known_db(&solo).save().unwrap();
+    s.set(&solo);
+    let h = hypr();
+    let mut auto = AutoConfig::default();
+    let mut cycles = |s: &mut Session| {
+        for _ in 0..3 {
+            auto.tick(&h, false).unwrap();
+            s.sync();
+        }
+    };
+    cycles(&mut s);
+    let mut db = Db::load().unwrap().unwrap();
+    db.forget("Laptop Panel");
+    db.save().unwrap();
+    cycles(&mut s);
+    let before = s.find("eDP-1").clone();
+    s.modify(|v| v.push(dell()));
+    cycles(&mut s);
+    let db = Db::load().unwrap().unwrap();
+    assert!(db.forgotten.is_empty(), "{:?}", db.forgotten);
+    assert!(
+        db.monitors.contains_key("Laptop Panel"),
+        "{:?}",
+        db.monitors.keys()
+    );
+    // Solo la combinación nueva: la del portátil solo se olvidó con él.
+    let keys: Vec<&String> = db.profiles.keys().collect();
+    assert_eq!(keys, ["Dell External + Laptop Panel"]);
+    let after = s.find("eDP-1");
+    assert_eq!(
+        (after.x, after.y, after.width),
+        (before.x, before.y, before.width)
+    );
+    assert!(!s.black_screen);
+}
+
+/// Regresión: con la tapa cerrada, el modo tapa retiene la interna (desactivada, pero
+/// `physical` la da por activa con su configuración guardada). Sus espacios, que Hyprland
+/// pasa al externo, se anotaban como del externo y al abrir la tapa no volvían. La tapa
+/// real no se puede simular: se reproduce el estado que deja el modo tapa.
+#[test]
+fn opening_the_lid_gives_the_internal_its_workspaces_back() {
+    let mut s = session();
+    let both = vec![laptop(), dell()];
+    known_db(&both).save().unwrap();
+    s.set(&both);
+    s.set_workspaces(&[(1, "eDP-1"), (2, "DP-1")]);
+    let h = hypr();
+    let mut auto = AutoConfig::default();
+    let mut cycles = |s: &mut Session, lid_closed: bool| {
+        for _ in 0..3 {
+            let _ = auto.tick(&h, lid_closed);
+            s.sync();
+        }
+    };
+    cycles(&mut s, false);
+    // Tapa cerrada: el modo tapa apaga la interna y Hyprland pasa sus espacios al externo.
+    write_state(true, false);
+    s.modify(|v| {
+        v.iter_mut()
+            .filter(|m| m.name == "eDP-1")
+            .for_each(|m| m.disabled = true)
+    });
+    s.set_workspaces(&[(1, "DP-1"), (2, "DP-1")]);
+    cycles(&mut s, true);
+    // Tapa abierta: el modo tapa la reactiva.
+    write_state(false, false);
+    s.modify(|v| {
+        v.iter_mut()
+            .filter(|m| m.name == "eDP-1")
+            .for_each(|m| m.disabled = false)
+    });
+    cycles(&mut s, false);
+    assert_eq!(s.workspace_monitor(1), "eDP-1", "{:?}", s.history);
+    assert_eq!(s.workspace_monitor(2), "DP-1", "{:?}", s.history);
 }

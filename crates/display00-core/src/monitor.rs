@@ -122,6 +122,17 @@ impl Monitor {
     }
 }
 
+/// Marca `dup_desc` en los monitores cuya descripción comparte otro de la lista (ver
+/// [`Monitor::output_id`]). Solo añade la marca: una lista parcial no debe quitársela a un
+/// monitor que la recibió de `ipc::monitors` con la lista completa.
+pub fn mark_twins(list: &mut [Monitor]) {
+    let descs: Vec<String> = list.iter().map(|m| m.description.clone()).collect();
+    for m in list.iter_mut() {
+        m.dup_desc |=
+            !m.description.is_empty() && descs.iter().filter(|d| **d == m.description).count() > 1;
+    }
+}
+
 /// Nº de serie numérico del EDID del conector (bytes 12-15), si lo tiene (no 0). Sirve
 /// para distinguir monitores idénticos cuya descripción no lleva nº de serie.
 pub fn edid_serial(name: &str) -> Option<u32> {

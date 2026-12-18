@@ -3,6 +3,34 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.6.1] - 2026-12-18
+
+### Mejoras
+
+- **Cambiar de tema ya no congela la ventana.** El fundido usa una capa que se desvanece, en lugar de animar el color de cada elemento (casi un segundo de bloqueo).
+- **El teclado responde al instante.** Elegir pantalla o apartado con el teclado ya no lanza animaciones, y al mover una pantalla con las flechas la tarjeta sigue a la tecla sin retraso. Con el ratón todo sigue animado.
+- **El estilo "Anime" es más ágil**: cambiar de pantalla tarda 0,6 s (antes 1,4 s) y la entrada de la app, menos de medio segundo (antes 1,2 s).
+- **Nada salta al abrir la app.** La barra, el aviso de include y el lienzo aparecen a la vez y en su sitio, y el botón de autoconfiguración ya no cambia de ancho. La tarjeta de la tapa del portátil pasa al final del panel para no empujar el resto, y el diálogo de autoconfiguración ya no se recoloca al cargar las reglas.
+- **Mejor contraste.** Los textos secundarios se leen bien (4,5:1) en todos los temas y estilos, el botón principal de Vision y el chip «Activo» también en los temas claros, y el contorno del foco se ve en todos los controles.
+- **Navegación completa con el teclado.** Tab pasa de la pantalla seleccionada a su panel; las flechas solo mueven la pantalla con el foco en el lienzo; «Extender/Duplicar» y el estilo de interfaz se eligen con las flechas; el historial de Novedades se desplaza con el teclado; el foco vuelve a su sitio al cerrar los diálogos y no se pierde en el asistente inicial; y las pestañas indican cuál está seleccionada y cuál desactivada. En Clásico ya se puede llegar a las pestañas que no caben.
+- **El aviso de include descartado no vuelve en cada arranque** si tu configuración de Hyprland es de solo lectura (Nix, Home Manager).
+
+### Correcciones
+
+- **La sesión se bloquea al cerrar la tapa aunque no haya hypridle.** Si a los 5 s Hyprland sigue sin bloquear, se lanza hyprlock.
+- **El equipo ya no se puede suspender por un inhibidor del modo tapa caído.** Si logind lo rechaza, se reintenta con esperas crecientes y el motivo queda en el registro, en vez de relanzarse en bucle sin avisar.
+- **Dos monitores idénticos sin número de serie ya no reciben la misma regla** al aplicar desde la app.
+- **Si falla aplicar y también deshacer, se avisa de los dos errores**, y el daemon ya no aprende esa mezcla como una disposición buena.
+- **Los espacios de trabajo vuelven a la pantalla del portátil al abrir la tapa.**
+- **Si falla una acción del modo tapa con un monitor externo, se reintenta al segundo**, con esperas crecientes (antes podía tardar hasta 15 s).
+- **«Olvidar» un monitor conectado ya no se deshace solo**; se vuelve a aprender cuando cambian las pantallas conectadas.
+- **Seguridad: el daemon solo se conecta a un Hyprland de tu propio usuario**; ignora los sockets de otros usuarios y los enlaces simbólicos.
+- **Un `settings.json` ilegible ya no se pierde en silencio**: la app avisa, usa los valores por defecto y guarda una copia del archivo antes de sustituirlo.
+- **Tomar el control de los monitores es más seguro**: si algo falla a mitad, se deshace todo lo hecho y se avisa si deshacerlo también falla.
+- **Los errores del daemon llegan a la app**: Ajustes → Acerca de muestra si está en marcha y su último error.
+- **Donde Display00 no puede actualizarse solo, la app ya no ofrece «Instalar ahora»** y explica cómo actualizar.
+- **Menos fallos silenciosos**: la tarjeta de la tapa vuelve atrás si no se pudo guardar un cambio, el asistente inicial muestra el error si falla la búsqueda de reglas, sin systemd se avisa si no se pudo añadir el arranque con Hyprland, un `monitors.json` ilegible se muestra como error, y los fallos al instalar el daemon desde el AppImage quedan en el registro.
+
 ## [0.6.0] - 2026-12-18
 
 ### Mejoras

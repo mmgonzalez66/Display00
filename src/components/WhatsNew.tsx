@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import type { ChangelogEntry } from "../lib/changelog";
 import { useDialog } from "../lib/useDialog";
 import "./dialogs.css";
@@ -33,6 +33,7 @@ export function WhatsNew({ entries: recent, all, mode: initial, onClose }: {
 }) {
   const [mode, setMode] = useState(initial);
   const ref = useDialog<HTMLDivElement>(onClose);
+  const body = useRef<HTMLDivElement>(null);
   const update = mode === "update";
   const entries = update ? recent : (all ?? recent);
 
@@ -54,7 +55,8 @@ export function WhatsNew({ entries: recent, all, mode: initial, onClose }: {
             {!update && <p>Historial de versiones</p>}
           </div>
         </div>
-        <div className="dlg-body wn-body">
+        {/* Enfocable: con teclado es la única forma de desplazar el historial. */}
+        <div ref={body} className="dlg-body wn-body" tabIndex={0} role="region" aria-labelledby="wn-title">
           {entries.length === 0 && <p className="dlg-note">No hay novedades que mostrar.</p>}
           {entries.map((e) => (
             <article key={e.version} className="wn-entry" aria-labelledby={`wn-v-${e.version}`}>
@@ -75,7 +77,15 @@ export function WhatsNew({ entries: recent, all, mode: initial, onClose }: {
         </div>
         <div className="dlg-foot">
           {update ? (
-            <button type="button" className="ghost wn-link" onClick={() => setMode("history")}>
+            <button
+              type="button"
+              className="ghost wn-link"
+              onClick={() => {
+                setMode("history");
+                // El botón desaparece: el foco pasa al historial, que es lo que se va a leer.
+                body.current?.focus();
+              }}
+            >
               Ver historial completo
             </button>
           ) : <span />}

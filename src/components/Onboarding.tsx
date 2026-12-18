@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { completeOnboarding, lidStatus, scanConflicts, setLidMode } from "../lib/api";
 import { isInternal, type Monitor, type SystemInfo } from "../lib/types";
-import { useDialog } from "../lib/useDialog";
+import { focusInitial, useDialog } from "../lib/useDialog";
 import "./dialogs.css";
 
 interface Props {
@@ -11,15 +11,18 @@ interface Props {
   onTakeover: () => Promise<Monitor[]>;
   /** Se llama al terminar o saltar; recibe el plan si se activó la autoconfiguración. */
   onFinish: (plan: Monitor[] | null) => void;
+  /** Un error que mostrar cuando el asistente ya se ha cerrado. */
+  onError: (msg: string) => void;
 }
 
 type Step = "welcome" | "system" | "manage" | "lid" | "done";
 
-export function Onboarding({ info, monitors, onTakeover, onFinish }: Props) {
+export function Onboarding({ info, monitors, onTakeover, onFinish, onError }: Props) {
   const laptop = monitors.some(isInternal);
   const [i, setI] = useState(0);
   const [conflicts, setConflicts] = useState<number | null>(null);
   const [canTakeover, setCanTakeover] = useState(true);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [plan, setPlan] = useState<Monitor[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,15 +32,33 @@ export function Onboarding({ info, monitors, onTakeover, onFinish }: Props) {
   const step = steps[Math.min(i, steps.length - 1)];
 
   useEffect(() => {
-    scanConflicts().then((c) => setConflicts(c.length)).catch(() => setCanTakeover(false));
+    scanConflicts()
+      .then((c) => setConflicts(c.length))
+      .catch((e) => {
+        // Sin poder revisar la configuración no se ofrece gestionarla, pero se dice por qué.
+        setCanTakeover(false);
+        setScanError(String(e).replace(/^Error:\s*/, ""));
+      });
     lidStatus().then((s) => setLid(s.enabled)).catch(() => {});
   }, []);
 
   const finish = (p: Monitor[] | null = plan) => {
-    completeOnboarding().catch(() => {});
+    completeOnboarding().catch((e) =>
+      onError(
+        `No se pudo guardar que has terminado el asistente (volverá a aparecer): ${String(e).replace(/^Error:\s*/, "")}`,
+      ),
+    );
     onFinish(p);
   };
   const ref = useDialog<HTMLDivElement>(() => !busy && finish());
+  // Al cambiar de paso, los botones del anterior pueden desaparecer con el foco dentro: se
+  // lleva al principal del nuevo paso para no dejarlo fuera del asistente. También al
+  // terminar una acción: mientras dura, los botones se desactivan y pierden el
+  // foco, y si falla el paso no cambia.
+  useEffect(() => {
+    const el = ref.current;
+    if (!busy && el && !el.contains(document.activeElement)) focusInitial(el);
+  }, [step, busy, ref]);
 
   const next = () => setI((n) => Math.min(n + 1, steps.length - 1));
 
@@ -105,6 +126,12 @@ export function Onboarding({ info, monitors, onTakeover, onFinish }: Props) {
                           ? "Ninguna"
                           : `${conflicts} (podrían chocar con Display00)`}
                     </dd>
+                  </>
+                )}
+                {scanError && (
+                  <>
+                    <dt>Reglas previas</dt>
+                    <dd>No se pudieron revisar: {scanError}</dd>
                   </>
                 )}
               </dl>

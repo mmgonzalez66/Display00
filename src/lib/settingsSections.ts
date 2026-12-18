@@ -31,3 +31,13 @@ export function stepSection(current: SettingsSectionId, dir: 1 | -1): SettingsSe
   const i = SETTINGS_SECTIONS.findIndex((x) => x.id === normalizeSection(current));
   return SETTINGS_SECTIONS[(i + dir + n) % n].id;
 }
+
+/**
+ * Estado del servicio para Ajustes. `running` es `undefined` con una versión del backend
+ * que no lo informa. Sin él, la autoconfiguración y el modo tapa no hacen nada.
+ */
+export function daemonState(running: boolean | undefined, error?: string | null): string {
+  if (running === undefined) return "";
+  if (running) return "en marcha";
+  return error ? `parado: ${error}` : "parado";
+}

@@ -25,7 +25,8 @@ export function takeoverSummary(r: TakeoverResult): string {
   const rules = plural(r.disabled, "regla desactivada", "reglas desactivadas");
   const files = plural(r.files.length, "archivo", "archivos");
   const bk = r.backups.length > 0 ? " Copia de seguridad creada." : "";
-  return `${rules} en ${files}.${bk}`;
+  const warn = r.warning ? ` ${r.warning}` : "";
+  return `${rules} en ${files}.${bk}${warn}`;
 }
 
 export const restoreSummary = (n: number) =>

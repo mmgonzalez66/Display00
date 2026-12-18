@@ -70,16 +70,52 @@ check(near(contrast("#fff", "#777"), contrast("#777", "#fff"), 1e-9), "contrast 
 
 // WCAG por tema
 const hex = (s: string) => /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s.trim());
+// Fondos opacos sobre los que hay texto: --muted y --text-2 se usan en letra de 10-13 px,
+// así que piden 4,5:1 (no el 3:1 de texto grande) sobre todos ellos.
+const fondos = ["bg", "bg-canvas", "surface", "surface-2", "surface-3"];
 const pairs: [string, string, number][] = [
-  ["text", "bg", 4.5], ["text", "surface", 4.5], ["text-2", "surface", 4.5], ["muted", "surface", 3],
-  ["accent-fg", "accent", 4.5], ["danger", "surface", 3], ["success", "surface", 3], ["warning", "surface", 3],
+  ["text", "bg", 4.5], ["text", "surface", 4.5],
+  ...fondos.flatMap((f): [string, string, number][] => [["text-2", f, 4.5], ["muted", f, 4.5]]),
+  // Texto del botón primario: en reposo, al pasar por encima y en el final del degradado de Vision.
+  ["accent-fg", "accent", 4.5], ["accent-fg", "accent-hover", 4.5], ["accent-fg", "accent-2", 4.5],
+  // Anillo de foco opaco (WCAG 1.4.11): 3:1 frente a lo que lo rodea.
+  ...fondos.map((f): [string, string, number] => ["focus-ring", f, 3]),
+  ["danger", "surface", 3], ["success", "surface", 3], ["warning", "surface", 3],
 ];
 for (const t of THEMES) {
   for (const [a, b, min] of pairs) {
     const va = t.tokens[a], vb = t.tokens[b];
-    if (!va || !vb || !hex(va) || !hex(vb)) continue; // degradado/sombra: se omite
+    if (!va || !vb) { check(false, `${t.id}: define ${a} y ${b}`); continue; }
+    if (!hex(va) || !hex(vb)) continue; // degradado/sombra: se omite
     const r = contrast(va, vb);
     check(r >= min, `${t.id}: ${a} sobre ${b} >= ${min}`, `(${va} / ${vb} = ${r.toFixed(2)})`);
+  }
+}
+
+// Chip «Activo»: --success sobre --success-soft (translúcido), compuesto encima de la superficie.
+function over(top: string, base: string): string {
+  const rgbaRe = /^rgba\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)[,\s/]+([\d.]+)\s*\)$/i;
+  const m = top.trim().match(rgbaRe);
+  if (!m) return top; // opaco: tapa la base
+  if (!hex(base)) throw new Error(`Base no opaca: ${base}`);
+  const a = Number(m[4]);
+  const h = base.trim().length === 4 ? [...base.trim().slice(1)].map((x) => x + x).join("") : base.trim().slice(1);
+  const b = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const c = [1, 2, 3].map((i, j) => Math.round(Number(m[i]) * a + b[j] * (1 - a)));
+  return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+check(over("rgba(0, 0, 0, .5)", "#ffffff") === "#808080", "over: negro al 50 % sobre blanco = #808080", over("rgba(0, 0, 0, .5)", "#ffffff"));
+// En la pantalla enfocada, el contorno de foco ocupa los píxeles del halo de selección.
+for (const t of THEMES) {
+  const halo = over(t.tokens["accent-ring"], t.tokens["bg-canvas"]);
+  const r = contrast(t.tokens["focus-ring"], halo);
+  check(r >= 3, `${t.id}: focus-ring frente al halo de selección >= 3`, `(${t.tokens["focus-ring"]} / ${halo} = ${r.toFixed(2)})`);
+}
+for (const t of THEMES) {
+  for (const f of ["surface", "surface-2"]) {
+    const fondo = over(t.tokens["success-soft"], t.tokens[f]);
+    const r = contrast(t.tokens.success, fondo);
+    check(r >= 4.5, `${t.id}: success sobre success-soft (encima de ${f}) >= 4.5`, `(${t.tokens.success} / ${fondo} = ${r.toFixed(2)})`);
   }
 }
 

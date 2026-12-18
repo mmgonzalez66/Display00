@@ -78,9 +78,10 @@ impl Settings {
         {
             return v.clone();
         }
-        let parsed: Option<Self> = std::fs::read_to_string(&p)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok());
+        let parsed: Option<Self> = read(&p).unwrap_or_else(|e| {
+            crate::clamshell::log(&e);
+            None
+        });
         let parsed = parsed.map(Self::normalized);
         let value = match (parsed, stamp) {
             (Some(v), _) => v,
@@ -104,6 +105,7 @@ impl Settings {
         std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
         // Si es un enlace (dotfiles), se escribe el destino: `rename` sustituiría el enlace.
         let p = std::fs::canonicalize(&p).unwrap_or(p);
+        keep_corrupt(&p)?;
         let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         // Nombre temporal propio: la app y el daemon pueden guardar a la vez.
         let tmp = p.with_extension(format!("json.{}.new", std::process::id()));
@@ -114,6 +116,43 @@ impl Settings {
                 e.to_string()
             })
     }
+}
+
+/// `settings.json` tal como está en disco: `None` si no existe.
+fn read(p: &std::path::Path) -> Result<Option<Settings>, String> {
+    match std::fs::read(p) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(|e| format!("{} no es válido: {e}", p.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("No se pudo leer {}: {e}", p.display())),
+    }
+}
+
+/// Por qué no se puede leer `settings.json` (existe pero está ilegible o roto), si es así.
+pub fn problem() -> Option<String> {
+    read(&path()).err()
+}
+
+/// Antes de sobrescribir un `settings.json` que no se puede leer (una errata al editarlo a
+/// mano), se guarda una copia junto a él: quien lo lee sin caché usa los valores por
+/// defecto y lo que se guarde después los reemplazaría.
+fn keep_corrupt(p: &std::path::Path) -> Result<(), String> {
+    if read(p).is_ok() {
+        return Ok(());
+    }
+    let ts = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let dest = p.with_extension(format!("json.corrupt-{ts}"));
+    std::fs::copy(p, &dest)
+        .map_err(|e| format!("No se pudo guardar una copia de {}: {e}", p.display()))?;
+    crate::clamshell::log(&format!(
+        "{} no era válido; se guarda una copia en {}",
+        p.display(),
+        dest.display()
+    ));
+    Ok(())
 }
 
 #[cfg(test)]

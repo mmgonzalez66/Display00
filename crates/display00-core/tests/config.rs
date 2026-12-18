@@ -233,3 +233,33 @@ fn render_file_keeps_disabled_current_but_drops_mirror_to_it() {
     assert!(!out.contains("mirror ="), "{out}");
     assert!(out.contains("disabled = true"));
 }
+
+/// Dos monitores iguales sin nº de serie tal como los devuelve la interfaz: `dup_desc` no se
+/// serializa, así que llegan sin la marca que pone `ipc::monitors`.
+fn gemelos_desde_la_interfaz() -> Vec<display00_core::Monitor> {
+    let mut a = m("DP-1", "AOC 24G2 X", 0);
+    let mut b = m("DP-2", "AOC 24G2 X", 2560);
+    (a.dup_desc, b.dup_desc) = (true, true);
+    serde_json::from_str(&serde_json::to_string(&[a, b]).unwrap()).unwrap()
+}
+
+/// Una regla `desc:` casaría con las dos pantallas: la vista previa y el fichero guardado
+/// deben identificarlas por conector aunque la lista venga de la interfaz.
+#[test]
+fn gemelos_llegados_de_la_interfaz_se_configuran_por_conector() {
+    let twins = gemelos_desde_la_interfaz();
+    let conf = to_conf(&twins);
+    assert!(
+        conf.contains("monitor=DP-1,") && conf.contains("monitor=DP-2,"),
+        "{conf}"
+    );
+    let lua = to_lua(&twins);
+    assert!(
+        lua.contains("output = \"DP-1\"") && lua.contains("output = \"DP-2\""),
+        "{lua}"
+    );
+    for lua in [false, true] {
+        let file = render_file(&twins, "", lua);
+        assert!(!file.contains("desc:AOC"), "{file}");
+    }
+}

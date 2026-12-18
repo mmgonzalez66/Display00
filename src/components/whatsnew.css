@@ -1,6 +1,8 @@
 /* Ventana de Novedades. Solo tokens de src/styles/theme.css. */
 
 .wn-body { gap: 22px; }
+/* Se enfoca para desplazarla con el teclado: contorno por dentro (el diálogo recorta lo de fuera). */
+.wn-body:focus-visible { outline-offset: -2px; }
 .wn-entry { display: flex; flex-direction: column; gap: 12px; }
 .wn-entry + .wn-entry { padding-top: 20px; border-top: 1px solid var(--divider); }
 .wn-version { display: flex; align-items: center; gap: 10px; font-size: var(--fs-base); font-weight: 600; }
@@ -31,7 +33,7 @@
 
 .wn-link { color: var(--muted); box-shadow: none; text-decoration: underline; text-underline-offset: 3px; }
 .wn-link:hover:not(:disabled) { color: var(--text); }
-.wn-link:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.wn-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   .wn, .wn-link { animation: none !important; transition: none !important; }

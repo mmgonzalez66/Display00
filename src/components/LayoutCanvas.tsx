@@ -1,13 +1,14 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fitView } from "../lib/keys";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { fitView, selectsTile } from "../lib/keys";
 import { type Rect, settle, snapMove } from "../lib/snap";
 import { isInternal, logicalSize, type Monitor } from "../lib/types";
 import { friendlyName } from "./MonitorPanel";
 
 interface Props {
   monitors: Monitor[];
-  loaded: boolean;
   fitKey: number;
+  /** Se está moviendo la seleccionada con las flechas: sin deslizamiento (clase `kbd`). */
+  nudging?: boolean;
   onRetry: () => void;
   selected: number | null;
   onSelect: (id: number) => void;
@@ -58,6 +59,8 @@ interface TileProps {
   w: number;
   h: number;
   selected: boolean;
+  /** La que entra en el orden de Tab (la seleccionada, o la primera sin selección). */
+  tabbable: boolean;
   dragging: boolean;
   /** Espejo de la pantalla arrastrada: la sigue sin transición. */
   following: boolean;
@@ -67,7 +70,7 @@ interface TileProps {
 }
 
 /** Una pantalla del lienzo. Memoizada: solo se repinta si cambia algo suyo. */
-const Tile = memo(function Tile({ m, source, tx, ty, w, h, selected, dragging, following, onSelect, onDown, register }: TileProps) {
+const Tile = memo(function Tile({ m, source, tx, ty, w, h, selected, tabbable, dragging, following, onSelect, onDown, register }: TileProps) {
   return (
     <div
       ref={(el) => register(m.id, el)}
@@ -84,11 +87,19 @@ const Tile = memo(function Tile({ m, source, tx, ty, w, h, selected, dragging, f
         .filter(Boolean)
         .join(" ")}
       style={{ transform: place(tx, ty), width: w, height: h }}
-      tabIndex={0}
+      // Solo la seleccionada entra en el orden de Tab: así el siguiente Tab llega a su panel
+      // (antes cada tarjeta se seleccionaba al enfocarla y el panel quedaba inalcanzable).
+      // Las demás se eligen con clic o con las pestañas de arriba.
+      tabIndex={tabbable ? 0 : -1}
       role="button"
       aria-pressed={selected}
       aria-label={`${friendlyName(m)}, ${m.name}${m.disabled ? ", desactivada" : ""}`}
-      onFocus={() => onSelect(m.id)}
+      onKeyDown={(e) => {
+        if (selectsTile(e)) {
+          e.preventDefault();
+          onSelect(m.id);
+        }
+      }}
       onPointerDown={(e) => onDown(e, m, source)}
     >
       <div className="monitor-screen">
@@ -121,8 +132,8 @@ const Tile = memo(function Tile({ m, source, tx, ty, w, h, selected, dragging, f
 
 export const LayoutCanvas = memo(function LayoutCanvas({
   monitors,
-  loaded,
   fitKey,
+  nudging = false,
   onRetry,
   selected,
   onSelect,
@@ -141,25 +152,30 @@ export const LayoutCanvas = memo(function LayoutCanvas({
   const guideX = useRef<HTMLDivElement>(null);
   const guideY = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     let raf = 0;
     let timer = 0;
     let first = true;
-    let w = 0;
-    let h = 0;
+    // Primera medida antes de pintar: con el cuadro provisional, las pantallas se pintarían en
+    // un sitio y saltarían al siguiente fotograma, cuando responde el ResizeObserver.
+    let w = el.clientWidth;
+    let h = el.clientHeight;
+    setBox({ w, h });
     const ro = new ResizeObserver(([e]) => {
       const nw = e.contentRect.width;
       const nh = e.contentRect.height;
-      if (!first && Math.abs(nw - w) < 1 && Math.abs(nh - h) < 1) return;
-      w = nw;
-      h = nh;
-      setBox({ w: nw, h: nh });
+      const wasFirst = first;
       if (first) {
         first = false;
         raf = requestAnimationFrame(() => setReady(true));
-      } else {
+      }
+      if (Math.abs(nw - w) < 1 && Math.abs(nh - h) < 1) return;
+      w = nw;
+      h = nh;
+      setBox({ w: nw, h: nh });
+      if (!wasFirst) {
         setResizing(true);
         clearTimeout(timer);
         timer = window.setTimeout(() => setResizing(false), RESIZE_SETTLE_MS);
@@ -339,10 +355,11 @@ export const LayoutCanvas = memo(function LayoutCanvas({
     [onSelect],
   );
 
+  const hasSelected = monitors.some((m) => m.id === selected);
   return (
     <div
       ref={ref}
-      className={ready && !resizing ? "canvas animate" : "canvas"}
+      className={`canvas${ready && !resizing ? " animate" : ""}${nudging ? " kbd" : ""}`}
       onPointerMove={(e) => {
         const d = drag.current;
         if (!d) return;
@@ -368,16 +385,10 @@ export const LayoutCanvas = memo(function LayoutCanvas({
       <div className="canvas-grid" />
       {monitors.length === 0 ? (
         <div className="canvas-empty">
-          <p>
-            {loaded
-              ? "No se detecta ninguna pantalla. Comprueba que Hyprland está en marcha y vuelve a buscar."
-              : "Leyendo pantallas…"}
-          </p>
-          {loaded && (
-            <button onClick={onRetry} style={{ pointerEvents: "auto" }}>
-              Volver a buscar
-            </button>
-          )}
+          <p>No se detecta ninguna pantalla. Comprueba que Hyprland está en marcha y vuelve a buscar.</p>
+          <button onClick={onRetry} style={{ pointerEvents: "auto" }}>
+            Volver a buscar
+          </button>
         </div>
       ) : (
         <p className="canvas-hint">
@@ -393,7 +404,7 @@ export const LayoutCanvas = memo(function LayoutCanvas({
       )}
       <div ref={guideX} className="guide guide-x" />
       <div ref={guideY} className="guide guide-y" />
-      {monitors.map((m) => {
+      {monitors.map((m, i) => {
         // Un espejo se dibuja sobre su origen, desplazado, y no se puede arrastrar.
         const source = m.mirror ? monitors.find((o) => o.name === m.mirror) : undefined;
         const base = source ?? m;
@@ -409,6 +420,7 @@ export const LayoutCanvas = memo(function LayoutCanvas({
             w={w * view.k}
             h={h * view.k}
             selected={m.id === selected}
+            tabbable={hasSelected ? m.id === selected : i === 0}
             dragging={m.id === dragId}
             following={!!source && source.id === dragId}
             onSelect={onSelect}

@@ -1,5 +1,6 @@
 import { memo, type ReactNode, useEffect, useState } from "react";
 import { isValidScale, nearestValidScale, parseCoord, validScales } from "../lib/layout";
+import { onRadioKey } from "../lib/keys";
 import { isInternal, logicalSize, type Monitor } from "../lib/types";
 import { LidCard } from "./LidCard";
 
@@ -127,12 +128,19 @@ function DisplayMode({ m, orig, monitors, onChange }: { m: Monitor; orig?: Monit
       <div
         className="segmented"
         role="radiogroup"
+        aria-label="Modo de visualización"
         style={{ "--seg-n": 2, "--seg-i": m.mirror ? 1 : 0 } as React.CSSProperties}
+        onKeyDown={(e) =>
+          onRadioKey(e, m.mirror ? 1 : 0, [true, canMirror || !!m.mirror], (i) =>
+            onChange({ mirror: i === 0 ? null : (sources[0]?.name ?? null) }),
+          )
+        }
       >
         <button
           type="button"
           role="radio"
           aria-checked={!m.mirror}
+          tabIndex={m.mirror ? -1 : 0}
           className={!m.mirror ? "active" : ""}
           onClick={() => onChange({ mirror: null })}
         >
@@ -142,6 +150,7 @@ function DisplayMode({ m, orig, monitors, onChange }: { m: Monitor; orig?: Monit
           type="button"
           role="radio"
           aria-checked={!!m.mirror}
+          tabIndex={m.mirror ? 0 : -1}
           className={m.mirror ? "active" : ""}
           disabled={!canMirror && !m.mirror}
           onClick={() => !m.mirror && onChange({ mirror: sources[0]?.name ?? null })}
@@ -326,8 +335,6 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
         </Section>
       </fieldset>
 
-      {isInternal(m) && <LidCard />}
-
       <details className="meta-details">
         <summary>Información del monitor</summary>
         <dl className="meta">
@@ -343,6 +350,9 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
           <dd>{m.availableModes.length}</dd>
         </dl>
       </details>
+
+      {/* Al final: llega con un viaje al backend y, más arriba, empujaría lo que ya se ve. */}
+      {isInternal(m) && <LidCard />}
     </aside>
   );
 });

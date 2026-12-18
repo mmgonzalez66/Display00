@@ -50,12 +50,12 @@
 [data-ui="vision"] select:hover:not(:disabled),
 [data-ui="vision"] input:hover:not(:disabled) { border-color: color-mix(in srgb, var(--text) 32%, transparent); }
 [data-ui="vision"] select:focus-visible,
-[data-ui="vision"] input:focus-visible,
-[data-ui="vision"] button:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+[data-ui="vision"] input:focus-visible { border-color: var(--accent); }
 :where([data-ui="vision"]) button { font-weight: 600; box-shadow: none; background: color-mix(in srgb, var(--text) 6%, var(--surface)); }
 :where([data-ui="vision"]) button:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 11%, var(--surface)); }
+/* --accent-2: el final del degradado lleva el texto y da 4,5:1 con --accent-fg (themes.test.ts). */
 [data-ui="vision"] button.primary {
-  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, var(--brand-2)));
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
   color: var(--accent-fg); font-weight: 700; box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 [data-ui="vision"] button.primary:hover:not(:disabled) { background: var(--accent-hover); }
@@ -63,8 +63,6 @@
 [data-ui="vision"] button.icon,
 [data-ui="vision"] .tab { background: transparent; box-shadow: none; }
 [data-ui="vision"] button.ghost:hover:not(:disabled) { background: var(--hover); }
-[data-ui="vision"] button.ghost:focus-visible,
-[data-ui="vision"] button.icon:focus-visible { box-shadow: 0 0 0 3px var(--accent-ring); }
 /* IconBox: cuadrados de cristal de 12px */
 [data-ui="vision"] button.icon {
   width: 34px; height: 34px; border-radius: 12px; color: var(--accent);
@@ -92,11 +90,7 @@
 [data-ui="vision"] .actions .sep { width: 1px; height: 22px; margin: 0 6px; background: var(--sep); transform: rotate(0); }
 
 /* Pestañas de pantalla: como los enlaces de la barra lateral de Vision */
-[data-ui="vision"] .monitor-tabs { gap: 6px; justify-content: flex-start; }
-/* Centradas con márgenes automáticos: con justify-content: center, si no caben, el principio
-   de la primera pestaña queda fuera del área desplazable y no se puede alcanzar. */
-[data-ui="vision"] .monitor-tabs > .tab:first-of-type { margin-left: auto; }
-[data-ui="vision"] .monitor-tabs > :last-child { margin-right: auto; }
+[data-ui="vision"] .monitor-tabs { gap: 6px; }
 [data-ui="vision"] .tab {
   height: 38px; padding: 0 12px 0 6px; border-radius: 15px; color: var(--muted); font-weight: 600;
   border: 1px solid transparent;

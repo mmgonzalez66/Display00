@@ -11,6 +11,7 @@ export function LidCard() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [available, setAvailable] = useState(true);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     systemInfo().then((i) => i && setAvailable(i.lidAvailable));
@@ -25,8 +26,11 @@ export function LidCard() {
           setLoadError(null);
         })
         .catch((e) => setLoadError(String(e)));
-    load();
-    getSettings().then(setSettings).catch((e) => setError(String(e)));
+    // La primera vez, estado y ajustes juntos: si los ajustes llegaran después, lo del bloqueo
+    // aparecería dentro de la tarjeta ya pintada y empujaría lo de debajo.
+    Promise.all([load(), getSettings().then(setSettings).catch((e) => setError(String(e)))]).then(
+      () => setReady(true),
+    );
     // La tapa llega al instante por evento; el estado del servicio, cada pocos segundos.
     const un = listen("lid-changed", load);
     const t = setInterval(load, 5000);
@@ -36,7 +40,7 @@ export function LidCard() {
     };
   }, [available]);
 
-  if (!available) return null;
+  if (!available || !ready) return null;
   // Sin estado (Hyprland no responde...): mostrar el error en vez de ocultar la tarjeta.
   if (!status) {
     const msg = loadError ?? error;
@@ -67,12 +71,16 @@ export function LidCard() {
 
   const updateSettings = async (patch: Partial<Settings>) => {
     if (!settings) return;
+    const prev = settings;
     setSettings({ ...settings, ...patch });
+    setError(null);
     try {
       // Sobre los ajustes actuales del disco: no pisar p. ej. "actualizar automáticamente",
       // que se cambia en otro sitio mientras esta tarjeta sigue abierta.
       await saveSettings({ ...(await getSettings()), ...patch });
     } catch (e) {
+      // No se guardó: la tarjeta vuelve a mostrar lo que hay en disco.
+      setSettings(prev);
       setError(String(e));
     }
   };
@@ -122,6 +130,8 @@ export function LidCard() {
             <label className="field">
               <span>Comando de bloqueo</span>
               <input
+                // Se vuelve a montar al cambiar el valor guardado (también al revertirlo).
+                key={settings.lockCommand}
                 type="text"
                 spellCheck={false}
                 defaultValue={settings.lockCommand}

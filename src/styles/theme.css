@@ -65,6 +65,8 @@
   --accent-fg: #0b0b0b;
   --accent-soft: rgba(230, 230, 230, .14);
   --accent-ring: rgba(230, 230, 230, .4);
+  --accent-2: #d3d3d3;
+  --focus-ring: #e6e6e6;
 
   --success: #6cbf8a;
   --success-soft: rgba(108, 191, 138, .12);
@@ -93,26 +95,18 @@
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, .55);
 }
 
-/* Fundido de color al cambiar de tema (sustituye a View Transitions, que abortan WebKitGTK). */
-html.theme-fade,
-html.theme-fade *,
-html.theme-fade *::before,
-html.theme-fade *::after {
-  transition:
-    background-color .25s var(--ease),
-    color .25s var(--ease),
-    border-color .25s var(--ease),
-    fill .25s var(--ease),
-    stroke .25s var(--ease),
-    outline-color .25s var(--ease),
-    box-shadow .25s var(--ease) !important;
+/* Fundido al cambiar de tema (sustituye a View Transitions, que abortan WebKitGTK): un velo
+   con el fondo del tema anterior (lo pone src/lib/motion.ts, que fija su color y su duración)
+   que se desvanece sobre el nuevo. Solo se anima su opacidad: la GPU lo compone sin
+   recalcular ni repintar la página. Transicionar los colores de cada nodo congelaba la
+   interfaz casi un segundo. En reposo, y con movimiento reducido, queda invisible. */
+.theme-veil {
+  position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;
+  opacity: 0;
+  animation: theme-veil 240ms var(--ease-out);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  html.theme-fade,
-  html.theme-fade *,
-  html.theme-fade *::before,
-  html.theme-fade *::after {
-    transition: none !important;
-  }
-}
+@keyframes theme-veil { from { opacity: .6; } }
+/* Bajo el velo los colores cambian en seco: sin esto, el cuerpo, los botones y los campos (que
+   transicionan sus colores al pasar el ratón) lanzaban cientos de transiciones en el hilo
+   principal. Solo esas etiquetas y no `*`: quitar la clase obliga a recalcular lo que nombre. */
+html.theme-swap :is(body, button, input, select, span) { transition: none !important; }

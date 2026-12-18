@@ -1,4 +1,5 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
+import { keyboardDriven } from "./inputMode.ts";
 
 /**
  * Indicador deslizante de un grupo de pestañas: coloca un elemento (la "pastilla") bajo la
@@ -11,8 +12,8 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
  *
  * El contenedor debe ser el `offsetParent` de las pestañas (position: relative) y la pastilla
  * llevar `transform-origin: 0 0`. Solo se anima el cambio de pestaña (clase `ready` con la
- * transición); la primera colocación y los reajustes por tamaño (ventana, fuentes, tema) son
- * inmediatos.
+ * transición) hecho con el puntero; la primera colocación, los reajustes por tamaño (ventana,
+ * fuentes, tema) y los cambios con el teclado (`kbd-nav`, ver inputMode.ts) son inmediatos.
  *
  * Además marca el contenedor con `overflowing` cuando las pestañas no caben: el CSS solo lo
  * hace desplazable entonces, porque dentro de un contenedor con scroll WebKitGTK tampoco
@@ -73,7 +74,7 @@ export function useSlidingIndicator<T extends HTMLElement>(
       el.classList.add("ready");
       el.style.transform = `translate(${x}px, ${y}px)`;
     };
-    place(true);
+    place(!keyboardDriven());
     const ro = new ResizeObserver(() => place(false));
     ro.observe(box);
     for (const c of box.children) if (c !== el) ro.observe(c);

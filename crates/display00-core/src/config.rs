@@ -218,13 +218,23 @@ fn trim_float(v: f64) -> String {
 const HEADER_LUA: &str = "-- Generado por Display00. Se puede editar desde la app.\n\n";
 const HEADER_CONF: &str = "# Generado por Display00. Se puede editar desde la app.\n\n";
 
+/// Copia de la lista con los gemelos marcados (`dup_desc`): la que llega de la interfaz no
+/// trae la marca (no se serializa) y una regla `desc:` se aplicaría a los dos monitores.
+fn with_twins(monitors: &[Monitor]) -> Vec<Monitor> {
+    let mut list = monitors.to_vec();
+    crate::monitor::mark_twins(&mut list);
+    list
+}
+
 pub fn to_lua(monitors: &[Monitor]) -> String {
+    let monitors = &with_twins(monitors);
     let mut s = String::from(HEADER_LUA);
     monitors.iter().for_each(|m| s.push_str(&lua_rule(m)));
     s
 }
 
 pub fn to_conf(monitors: &[Monitor]) -> String {
+    let monitors = &with_twins(monitors);
     let mut s = String::from(HEADER_CONF);
     monitors.iter().for_each(|m| s.push_str(&conf_rule(m)));
     s
@@ -247,6 +257,7 @@ pub fn apply_partial(hypr: &Hyprland, monitors: &[Monitor]) -> Result<(), String
     if monitors.is_empty() {
         return Ok(());
     }
+    let monitors = &with_twins(monitors);
     // Primero los activos y después los que se desactivan, para que Hyprland nunca se
     // quede sin salidas a mitad del cambio.
     // Orden: pantallas normales, después las que duplican (su origen ya existe) y por
@@ -452,6 +463,7 @@ pub fn render_file_vrr(
     lua: bool,
     global_vrr: Option<u8>,
 ) -> String {
+    let monitors = &with_twins(monitors);
     let current: Vec<String> = monitors.iter().map(Monitor::output_id).collect();
     let previous = if lua {
         lua_blocks(existing)
@@ -839,12 +851,24 @@ pub fn with_autostart(content: &str, lua: bool) -> String {
     s
 }
 
+/// Si, sin systemd, el fichero de monitores arranca de verdad el daemon con Hyprland.
+pub fn autostart_programmed() -> bool {
+    let path = target_file();
+    let Ok(existing) = std::fs::read_to_string(&path) else {
+        return false;
+    };
+    let lua = path.extension().is_some_and(|e| e == "lua");
+    crate::service::hyprland_autostart().is_some() && with_autostart(&existing, lua) == existing
+}
+
 /// Pone al día el bloque de arranque del fichero de monitores, si ya existe (si no, se
 /// añadirá al crearlo). No toca nada más del fichero.
 pub fn sync_autostart() -> Result<(), String> {
     let path = target_file();
-    let Ok(existing) = std::fs::read_to_string(&path) else {
-        return Ok(());
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("No se pudo leer {}: {e}", path.display())),
     };
     let lua = path.extension().is_some_and(|e| e == "lua");
     let content = with_autostart(&existing, lua);

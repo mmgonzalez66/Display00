@@ -56,11 +56,15 @@ pub struct Hyprland {
 }
 
 fn unsafe_uid() -> u32 {
-    // Evita depender de libc: el dueño de /proc/self es el usuario actual.
+    // Sin valor de reserva: con él se aceptaría como propio el socket de otro usuario.
+    // SAFETY: getuid no tiene requisitos y no puede fallar.
+    unsafe { libc::getuid() }
+}
+
+/// ¿Es `path` del usuario `uid` y no un enlace simbólico?
+fn owned_by(path: &Path, uid: u32) -> bool {
     use std::os::unix::fs::MetadataExt;
-    std::fs::metadata("/proc/self")
-        .map(|m| m.uid())
-        .unwrap_or(1000)
+    std::fs::symlink_metadata(path).is_ok_and(|m| !m.file_type().is_symlink() && m.uid() == uid)
 }
 
 /// Carpetas candidatas con las instancias de Hyprland, en orden de preferencia.
@@ -232,39 +236,55 @@ fn parse_minor(tag: &str) -> Option<(u32, u32)> {
 
 impl Hyprland {
     /// Localiza la instancia: primero `HYPRLAND_INSTANCE_SIGNATURE`, si no la más
-    /// reciente (de cualquier carpeta de `socket_dirs()`) que acepte conexiones.
+    /// reciente de la primera carpeta de `socket_dirs()` que tenga una que acepte
+    /// conexiones.
     pub fn discover() -> Result<Self, String> {
-        let dirs = socket_dirs();
+        Self::discover_in(
+            &socket_dirs(),
+            std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok(),
+            unsafe_uid(),
+        )
+    }
+
+    /// Como [`discover`](Self::discover), con las carpetas, la firma y el uid propio dados.
+    /// Las carpetas se recorren por orden de preferencia (dentro de cada una, la instancia
+    /// más reciente primero) y solo valen instancias del propio usuario: una carpeta
+    /// compartida (`/tmp/hypr`) la puede crear cualquiera con un Hyprland falso.
+    fn discover_in(dirs: &[PathBuf], sig: Option<String>, uid: u32) -> Result<Self, String> {
         let make = |dir: PathBuf, signature: String| Self {
             dir,
             signature,
             flavor: Arc::default(),
         };
-        if let Ok(sig) = std::env::var("HYPRLAND_INSTANCE_SIGNATURE") {
-            for base in &dirs {
+        let usable = |h: &Self| {
+            owned_by(&h.dir, uid) && owned_by(&h.dir.join(".socket.sock"), uid) && h.alive()
+        };
+        if let Some(sig) = sig {
+            for base in dirs {
                 let h = make(base.join(&sig), sig.clone());
-                if h.alive() {
+                if usable(&h) {
                     return Ok(h);
                 }
             }
         }
-        let mut candidates: Vec<(std::time::SystemTime, Self)> = dirs
-            .iter()
-            .filter_map(|base| std::fs::read_dir(base).ok())
-            .flatten()
-            .flatten()
-            .filter_map(|e| {
-                let mtime = e.metadata().ok()?.modified().ok()?;
-                let sig = e.file_name().into_string().ok()?;
-                Some((mtime, make(e.path(), sig)))
-            })
-            .collect();
-        candidates.sort_by_key(|c| std::cmp::Reverse(c.0));
-        candidates
-            .into_iter()
-            .map(|(_, h)| h)
-            .find(Self::alive)
-            .ok_or_else(|| "No hay ninguna instancia de Hyprland en ejecución".into())
+        for base in dirs {
+            let Ok(entries) = std::fs::read_dir(base) else {
+                continue;
+            };
+            let mut candidates: Vec<(std::time::SystemTime, Self)> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let mtime = e.metadata().ok()?.modified().ok()?;
+                    let sig = e.file_name().into_string().ok()?;
+                    Some((mtime, make(e.path(), sig)))
+                })
+                .collect();
+            candidates.sort_by_key(|c| std::cmp::Reverse(c.0));
+            if let Some((_, h)) = candidates.into_iter().find(|(_, h)| usable(h)) {
+                return Ok(h);
+            }
+        }
+        Err("No hay ninguna instancia de Hyprland en ejecución".into())
     }
 
     /// Versión de Hyprland (etiqueta de `j/version`), si responde.
@@ -337,10 +357,8 @@ impl Hyprland {
             serde_json::from_str(&json).map_err(|e| format!("JSON de Hyprland inválido: {e}"))?;
         // `mirrorOf` es el id del origen ("none" si no duplica): traducirlo a nombre.
         let names: Vec<(i64, String)> = list.iter().map(|m| (m.id, m.name.clone())).collect();
-        let descs: Vec<String> = list.iter().map(|m| m.description.clone()).collect();
+        crate::monitor::mark_twins(&mut list);
         for m in &mut list {
-            m.dup_desc = !m.description.is_empty()
-                && descs.iter().filter(|d| **d == m.description).count() > 1;
             m.mirror = match m.mirror_of.as_str() {
                 "" | "none" => None,
                 // Id numérico: si no corresponde a ningún monitor (-1, obsoleto), no es espejo.
@@ -433,6 +451,12 @@ impl Hyprland {
         }
     }
 
+    /// ¿Está la sesión bloqueada (bloqueo de Wayland activo)? `None` si este Hyprland no
+    /// lo dice (anterior a `hyprctl locked`) o no responde.
+    pub fn locked(&self) -> Option<bool> {
+        parse_locked(&self.request("j/locked").ok()?)
+    }
+
     /// Valor global de `misc:vrr` (0-3), si Hyprland lo informa.
     pub fn global_vrr(&self) -> Option<u8> {
         let json = self.request("j/getoption misc:vrr").ok()?;
@@ -491,9 +515,26 @@ fn event_lines<R: Read>(r: R) -> impl Iterator<Item = String> {
         .map(|l| String::from_utf8_lossy(&l).into_owned())
 }
 
+/// Respuesta de `j/locked`: `{"locked": true}`. Un Hyprland antiguo contesta
+/// "unknown request".
+fn parse_locked(json: &str) -> Option<bool> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()?
+        .get("locked")?
+        .as_bool()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estado_del_bloqueo() {
+        assert_eq!(parse_locked("{\n    \"locked\": true\n}\n"), Some(true));
+        assert_eq!(parse_locked(r#"{"locked": false}"#), Some(false));
+        assert_eq!(parse_locked("unknown request"), None);
+        assert_eq!(parse_locked(""), None);
+    }
 
     #[test]
     fn eventos_con_utf8_invalido_no_cortan_el_flujo() {
@@ -598,6 +639,54 @@ mod tests {
         assert_eq!(parse_minor("v0.55.1"), Some((0, 55)));
         assert_eq!(parse_minor("0.34.0-rc1"), Some((0, 34)));
         assert_eq!(parse_minor("desconocida"), None);
+    }
+
+    /// Carpeta de sockets con una instancia que acepta conexiones (el oyente se devuelve
+    /// para mantenerlo vivo).
+    fn instancia(base: &Path, sig: &str) -> std::os::unix::net::UnixListener {
+        let dir = base.join(sig);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::net::UnixListener::bind(dir.join(".socket.sock")).unwrap()
+    }
+
+    fn raices(nombre: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let t = std::env::temp_dir().join(format!("d00-discover-{nombre}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let (a, b) = (t.join("propia"), t.join("compartida"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        (t, a, b)
+    }
+
+    /// Regresión (seguridad): las instancias de todas las carpetas se ordenaban juntas
+    /// por fecha, así que una carpeta compartida (`/tmp/hypr`, que cualquier usuario puede
+    /// crear) con una fecha futura ganaba a la instancia real.
+    #[test]
+    fn una_carpeta_preferida_gana_aunque_la_otra_sea_mas_reciente() {
+        let (t, propia, compartida) = raices("orden");
+        let _real = instancia(&propia, "real");
+        std::thread::sleep(Duration::from_millis(20));
+        let _otra = instancia(&compartida, "zzz");
+        let h = Hyprland::discover_in(&[propia, compartida], None, unsafe_uid()).unwrap();
+        let _ = std::fs::remove_dir_all(&t);
+        assert_eq!(h.signature, "real");
+    }
+
+    /// Regresión (seguridad): una instancia de otro usuario o tras un enlace no se acepta.
+    #[test]
+    fn solo_se_aceptan_instancias_propias() {
+        let (t, propia, compartida) = raices("dueno");
+        let _ajena = instancia(&compartida, "ajena");
+        // Con otro uid, la carpeta (nuestra) cuenta como ajena: ni por firma ni buscando.
+        let otro = unsafe_uid() + 1;
+        let dirs = [propia.clone(), compartida.clone()];
+        assert!(Hyprland::discover_in(&dirs, Some("ajena".into()), otro).is_err());
+        assert!(Hyprland::discover_in(&dirs, None, otro).is_err());
+        // Un enlace a una instancia viva tampoco.
+        std::os::unix::fs::symlink(compartida.join("ajena"), propia.join("enlace")).unwrap();
+        let h = Hyprland::discover_in(&[propia], None, unsafe_uid());
+        let _ = std::fs::remove_dir_all(&t);
+        assert!(h.is_err(), "{:?}", h.map(|h| h.signature));
     }
 
     #[test]

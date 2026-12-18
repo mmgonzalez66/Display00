@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { fadeThemeChange, prefersReducedMotion } from "./motion.ts";
+import { fadeThemeChange, prefersReducedMotion, themeVeil, THEME_SWAP, THEME_VEIL_MS } from "./motion.ts";
 
 const counter = () => {
   const c = { n: 0, fn: () => { c.n++; } };
   return c;
 };
 
-// Entorno falso: raíz que registra llamadas en orden y temporizador manual.
+// Entorno falso: raíz y velo que registran en orden, y temporizador manual.
 const makeEnv = () => {
   const log: string[] = [];
   const root = {
@@ -14,6 +14,12 @@ const makeEnv = () => {
       add: (c: string) => { log.push(`add:${c}`); },
       remove: (c: string) => { log.push(`remove:${c}`); },
     },
+  };
+  let made = 0;
+  const veil = (ms: number) => {
+    const id = ++made;
+    log.push(`veil${id}(${ms})`);
+    return { remove: () => { log.push(`remove${id}`); } };
   };
   type Timer = { id: number; fn: () => void; ms: number; live: boolean };
   const timers: Timer[] = [];
@@ -35,7 +41,8 @@ const makeEnv = () => {
     t.fn();
   };
   const fireAll = () => timers.forEach(fire);
-  return { log, root, timers, cancelled, schedule, cancel, fire, fireAll };
+  const opts = { reduced: false, root, veil, schedule, cancel };
+  return { log, root, timers, cancelled, schedule, cancel, fire, fireAll, veil, opts };
 };
 
 // sin opciones bajo node: sin document ni matchMedia
@@ -46,90 +53,133 @@ assert.equal(prefersReducedMotion(), false);
   assert.equal(u.n, 1);
 }
 
-// reduced: update síncrono, sin tocar classList ni programar
+// la duración por defecto es corta (fundido de 200-250 ms)
+assert.ok(THEME_VEIL_MS >= 200 && THEME_VEIL_MS <= 250, `THEME_VEIL_MS=${THEME_VEIL_MS}`);
+
+// reduced: update síncrono, sin velo ni temporizador
 {
   const e = makeEnv();
   const u = counter();
-  fadeThemeChange(u.fn, { reduced: true, root: e.root, schedule: e.schedule, cancel: e.cancel });
+  fadeThemeChange(u.fn, { ...e.opts, reduced: true });
   assert.equal(u.n, 1);
   assert.deepEqual(e.log, []);
   assert.equal(e.timers.length, 0);
   assert.equal(e.cancelled.length, 0);
 }
 
-// root dado, reduced:false: add antes de update, schedule con 300 por defecto
-{
-  const e = makeEnv();
-  const order: string[] = [];
-  const update = () => { order.push(`update(log=${e.log.join(",")})`); };
-  fadeThemeChange(update, { reduced: false, root: e.root, schedule: e.schedule, cancel: e.cancel });
-  assert.deepEqual(order, ["update(log=add:theme-fade)"]);
-  assert.deepEqual(e.log, ["add:theme-fade"]);
-  assert.equal(e.timers.length, 1);
-  assert.equal(e.timers[0].ms, 300);
-  assert.equal(e.log.filter((x) => x.startsWith("remove")).length, 0);
-  e.fireAll();
-  assert.deepEqual(e.log, ["add:theme-fade", "remove:theme-fade"]);
-  assert.equal(e.cancelled.length, 0);
-}
-
-// duración personalizada
+// sin velo posible (sin DOM): update síncrono, sin marcar la raíz y nada programado
 {
   const e = makeEnv();
   const u = counter();
-  fadeThemeChange(u.fn, { reduced: false, root: e.root, duration: 750, schedule: e.schedule, cancel: e.cancel });
+  fadeThemeChange(u.fn, { ...e.opts, veil: () => undefined });
   assert.equal(u.n, 1);
+  assert.deepEqual(e.log, []);
+  assert.equal(e.timers.length, 0);
+}
+
+// el velo (aspecto anterior) y la marca sin transiciones van antes de pintar el tema nuevo,
+// y se quitan juntos al acabar el fundido
+assert.equal(THEME_SWAP, "theme-swap");
+{
+  const e = makeEnv();
+  const order: string[] = [];
+  fadeThemeChange(() => { order.push(`update(log=${e.log.join(",")})`); }, e.opts);
+  assert.deepEqual(order, [`update(log=veil1(${THEME_VEIL_MS}),add:theme-swap)`]);
   assert.equal(e.timers.length, 1);
+  assert.equal(e.timers[0].ms, THEME_VEIL_MS);
+  assert.ok(!e.log.includes("remove1"), "el velo no debe quitarse antes de tiempo");
+  assert.ok(!e.log.includes("remove:theme-swap"), "la marca no debe quitarse antes de tiempo");
+  e.fireAll();
+  assert.deepEqual(e.log, [`veil1(${THEME_VEIL_MS})`, "add:theme-swap", "remove1", "remove:theme-swap"]);
+  assert.equal(e.cancelled.length, 0);
+}
+
+// duración personalizada: la reciben el velo (su animación) y el temporizador
+{
+  const e = makeEnv();
+  const u = counter();
+  fadeThemeChange(u.fn, { ...e.opts, duration: 750 });
+  assert.equal(u.n, 1);
+  assert.deepEqual(e.log, ["veil1(750)", "add:theme-swap"]);
   assert.equal(e.timers[0].ms, 750);
   e.fireAll();
 }
 
-// dos llamadas rápidas: la segunda cancela la primera
+// dos cambios rápidos: el segundo cancela el temporizador y quita ya el primer velo
 {
   const e = makeEnv();
   const u = counter();
-  const opts = { reduced: false, root: e.root, schedule: e.schedule, cancel: e.cancel };
-  fadeThemeChange(u.fn, opts);
+  fadeThemeChange(u.fn, e.opts);
   const firstHandle = e.timers[0].id;
-  assert.equal(e.cancelled.length, 0);
-  fadeThemeChange(u.fn, opts);
+  fadeThemeChange(u.fn, e.opts);
   assert.equal(u.n, 2);
   assert.deepEqual(e.cancelled, [firstHandle]);
-  assert.equal(e.timers.length, 2);
-  e.fireAll(); // el primero está cancelado, solo dispara el segundo
-  assert.equal(e.log.filter((x) => x === "remove:theme-fade").length, 1);
-  assert.equal(e.log.filter((x) => x === "add:theme-fade").length, 2);
-  assert.equal(e.log[e.log.length - 1], "remove:theme-fade");
+  assert.deepEqual(e.log, [
+    `veil1(${THEME_VEIL_MS})`, "add:theme-swap", "remove1", "remove:theme-swap",
+    `veil2(${THEME_VEIL_MS})`, "add:theme-swap",
+  ]);
+  e.fireAll(); // el primero está cancelado: solo quita el segundo velo y su marca
+  assert.deepEqual(e.log.slice(6), ["remove2", "remove:theme-swap"]);
 }
 
-// update lanza: el error se propaga, add llamado, schedule igualmente
+// update lanza: el error se propaga y el velo se quita igualmente
 {
   const e = makeEnv();
-  assert.throws(
-    () => fadeThemeChange(() => { throw new Error("boom"); }, {
-      reduced: false, root: e.root, schedule: e.schedule, cancel: e.cancel,
-    }),
-    /boom/,
-  );
-  assert.deepEqual(e.log, ["add:theme-fade"]);
+  assert.throws(() => fadeThemeChange(() => { throw new Error("boom"); }, e.opts), /boom/);
   assert.equal(e.timers.length, 1);
   e.fireAll();
-  assert.deepEqual(e.log, ["add:theme-fade", "remove:theme-fade"]);
+  assert.deepEqual(e.log, [`veil1(${THEME_VEIL_MS})`, "add:theme-swap", "remove1", "remove:theme-swap"]);
 }
 
-// tras disparar el temporizador, una nueva llamada no cancela (handle limpio)
+// tras quitar el velo, un cambio nuevo no cancela nada ni lo quita dos veces
 {
   const e = makeEnv();
   const u = counter();
-  const opts = { reduced: false, root: e.root, schedule: e.schedule, cancel: e.cancel };
-  fadeThemeChange(u.fn, opts);
+  fadeThemeChange(u.fn, e.opts);
   e.fireAll();
-  fadeThemeChange(u.fn, opts);
+  fadeThemeChange(u.fn, e.opts);
   assert.equal(u.n, 2);
   assert.equal(e.cancelled.length, 0);
-  assert.equal(e.timers.length, 2);
   e.fireAll();
-  assert.equal(e.log.filter((x) => x === "remove:theme-fade").length, 2);
+  assert.deepEqual(e.log.filter((x) => !x.endsWith("theme-swap")), [`veil1(${THEME_VEIL_MS})`, "remove1", `veil2(${THEME_VEIL_MS})`, "remove2"]);
+}
+
+// themeVeil: capa fija con el --bg actual, animada lo que se pida, que se puede quitar
+{
+  const appended: unknown[] = [];
+  let removed = 0;
+  let bg = " #123456";
+  type El = { tag: string; className: string; style: Record<string, string>; attrs: Record<string, string>; setAttribute(k: string, v: string): void; remove(): void };
+  const root = {};
+  const doc = {
+    documentElement: root,
+    body: { append: (el: unknown) => { appended.push(el); } },
+    defaultView: {
+      getComputedStyle: (el: unknown) => ({ getPropertyValue: (k: string) => (el === root && k === "--bg" ? bg : "") }),
+    },
+    createElement: (tag: string): El => ({
+      tag, className: "", style: {}, attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; },
+      remove() { removed++; },
+    }),
+  } as unknown as Document;
+  const v = themeVeil(230, doc);
+  assert.ok(v);
+  assert.equal(appended.length, 1);
+  const el = appended[0] as El;
+  assert.equal(el.tag, "div");
+  assert.equal(el.className, "theme-veil");
+  assert.equal(el.attrs["aria-hidden"], "true");
+  assert.equal(el.style.background, "#123456");
+  assert.equal(el.style.animationDuration, "230ms");
+  v.remove();
+  assert.equal(removed, 1);
+  // sin --bg legible no hay velo (el cambio es inmediato)
+  bg = "";
+  assert.equal(themeVeil(230, doc), undefined);
+  // sin documento o sin body, tampoco
+  assert.equal(themeVeil(230, undefined), undefined);
+  assert.equal(themeVeil(230, { ...doc, body: null } as unknown as Document), undefined);
 }
 
 // matchMedia stub

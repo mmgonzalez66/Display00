@@ -207,6 +207,12 @@ body::before {
     radial-gradient(circle at 62% 27%, rgba(255, 179, 71, .8) 0, rgba(255, 110, 199, .65) 110px, transparent 111px),
     radial-gradient(ellipse 70% 40% at 40% 70%, color-mix(in srgb, var(--brand-1) 26%, transparent), transparent 75%);
 }
+/* La pista del lienzo cae sobre el sol (1,7:1): va en una pastilla opaca, como en Anime
+   (anime.css la redefine entera). */
+[data-decor="synthwave"] .canvas-hint {
+  width: fit-content; max-width: 92%; margin: 0 auto; padding: 5px 14px; border-radius: var(--r-full);
+  background: var(--surface); border: 1px solid var(--border);
+}
 [data-decor="synthwave"] body::after {
   content: "";
   position: fixed; left: 0; right: 0; bottom: 0; height: 36%; z-index: -1;

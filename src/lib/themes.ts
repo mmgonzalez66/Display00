@@ -10,9 +10,9 @@ export const CATEGORY_LABEL: Record<ThemeCategory, string> = {
 };
 
 export const COLOR_TOKENS: readonly string[] = [
-  "accent", "accent-fg", "accent-hover", "accent-ring", "accent-soft", "active", "backdrop",
+  "accent", "accent-2", "accent-fg", "accent-hover", "accent-ring", "accent-soft", "active", "backdrop",
   "bg", "bg-canvas", "border", "border-strong", "brand-1", "brand-2", "canvas-glow", "code-bg",
-  "danger", "danger-border", "danger-soft", "divider", "grid", "hover", "mirror-bg",
+  "danger", "danger-border", "danger-soft", "divider", "focus-ring", "grid", "hover", "mirror-bg",
   "monitor-bg", "monitor-border", "monitor-gloss", "muted", "shadow-sm", "shadow-md",
   "shadow-lg", "success", "success-soft", "surface", "surface-2", "surface-3", "text",
   "text-2", "thumb", "track", "warning", "warning-border", "warning-soft",
@@ -74,6 +74,12 @@ function rgba(hex: string, a: number): string {
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
 
+/** Igual que color-mix(in srgb, a w, b), en hexadecimal. */
+function mix(a: string, b: string, w: number): string {
+  const B = parseColor(b).rgb;
+  return "#" + parseColor(a).rgb.map((v, i) => Math.round(v * w + B[i] * (1 - w)).toString(16).padStart(2, "0")).join("");
+}
+
 interface Palette {
   bg: string; canvas: string; surface: string; s2: string; s3: string;
   border: string; borderStrong: string;
@@ -98,6 +104,10 @@ function build(scheme: "dark" | "light", p: Palette, o: Record<string, string> =
     "text": p.text, "text-2": p.text2, "muted": p.muted,
     "accent": p.accent, "accent-hover": p.accentHover, "accent-fg": p.accentFg,
     "accent-soft": rgba(p.accent, dark ? 0.14 : 0.1), "accent-ring": rgba(p.accent, dark ? 0.4 : 0.32),
+    // Final del degradado del botón primario de Vision (lleva texto: los temas que no llegan a
+    // 4,5:1 con accent-fg lo corrigen en `o`) y anillo de foco opaco (3:1 sobre los fondos y
+    // sobre el halo de selección; en claros, el tono más oscuro del acento).
+    "accent-2": mix(p.accent, b2, 0.7), "focus-ring": dark ? p.accent : p.accentHover,
     "success": p.success, "success-soft": rgba(p.success, 0.12),
     "warning": p.warning, "warning-soft": rgba(p.warning, 0.12), "warning-border": rgba(p.warning, 0.3),
     "danger": p.danger, "danger-soft": rgba(p.danger, 0.1), "danger-border": rgba(p.danger, 0.3),
@@ -119,9 +129,9 @@ const MEDIANOCHE: Record<string, string> = {
   "bg": "#0d0f13", "bg-canvas": "#0b0d11", "surface": "#14171c", "surface-2": "#1a1e25", "surface-3": "#21262f",
   "hover": "rgba(255, 255, 255, .05)", "active": "rgba(255, 255, 255, .08)",
   "border": "#232833", "border-strong": "#313847", "divider": "rgba(255, 255, 255, .06)",
-  "text": "#e8eaef", "text-2": "#b3b9c6", "muted": "#7f8798",
-  "accent": "#7c9cff", "accent-hover": "#93adff", "accent-fg": "#0a0c12",
-  "accent-soft": "rgba(124, 156, 255, .12)", "accent-ring": "rgba(124, 156, 255, .35)",
+  "text": "#e8eaef", "text-2": "#b3b9c6", "muted": "#868e9e",
+  "accent": "#7c9cff", "accent-hover": "#93adff", "accent-fg": "#0a0c12", "accent-2": "#8997fe",
+  "accent-soft": "rgba(124, 156, 255, .12)", "accent-ring": "rgba(124, 156, 255, .35)", "focus-ring": "#7c9cff",
   "success": "#4ade80", "success-soft": "rgba(74, 222, 128, .12)",
   "warning": "#fbbf24", "warning-soft": "rgba(251, 191, 36, .1)", "warning-border": "rgba(251, 191, 36, .25)",
   "danger": "#f87171", "danger-soft": "rgba(248, 113, 113, .1)", "danger-border": "rgba(248, 113, 113, .3)",
@@ -140,10 +150,10 @@ const CLARO: Record<string, string> = {
   "bg": "#f4f5f8", "bg-canvas": "#eef0f4", "surface": "#ffffff", "surface-2": "#f6f7f9", "surface-3": "#eceef2",
   "hover": "rgba(15, 23, 42, .045)", "active": "rgba(15, 23, 42, .07)",
   "border": "#e2e5eb", "border-strong": "#cdd2db", "divider": "rgba(15, 23, 42, .07)",
-  "text": "#151922", "text-2": "#3f4654", "muted": "#6b7384",
-  "accent": "#4b67e8", "accent-hover": "#3a56d6", "accent-fg": "#ffffff",
-  "accent-soft": "rgba(75, 103, 232, .09)", "accent-ring": "rgba(75, 103, 232, .3)",
-  "success": "#15803d", "success-soft": "rgba(22, 163, 74, .1)",
+  "text": "#151922", "text-2": "#3f4654", "muted": "#636b7b",
+  "accent": "#4b67e8", "accent-hover": "#3a56d6", "accent-fg": "#ffffff", "accent-2": "#5a66eb",
+  "accent-soft": "rgba(75, 103, 232, .09)", "accent-ring": "rgba(75, 103, 232, .3)", "focus-ring": "#3a56d6",
+  "success": "#14793a", "success-soft": "rgba(22, 163, 74, .1)",
   "warning": "#a16207", "warning-soft": "rgba(234, 179, 8, .12)", "warning-border": "rgba(202, 138, 4, .3)",
   "danger": "#dc2626", "danger-soft": "rgba(220, 38, 38, .07)", "danger-border": "rgba(220, 38, 38, .25)",
   "track": "#cdd2db", "thumb": "#ffffff",
@@ -175,7 +185,8 @@ export const THEMES: readonly ThemeDef[] = [
   {
     id: "vision", name: "Vision", description: "Azul noche con violeta y cian, estilo Vision UI.", category: "clasicos", scheme: "dark", decor: "vision",
     tokens: build("dark", P("#060b26", "#030617", "#0b1437", "#111c44", "#1a2557", "#1b2a5e", "#2d3b7a",
-      "#ffffff", "#cbd5e0", "#a0aec0", "#7551ff", "#8f73ff", "#ffffff", "#01b574", "#ffb547", "#f0504f", "#7551ff", "#21d4fd")),
+      "#ffffff", "#cbd5e0", "#a0aec0", "#7551ff", "#6138ff", "#ffffff", "#01b574", "#ffb547", "#f0504f", "#7551ff", "#21d4fd"),
+      { "accent-2": "#4565fe", "focus-ring": "#8f73ff" }),
   },
   { id: "claro", name: "Claro", description: "Limpio y luminoso para el día.", category: "clasicos", scheme: "light", tokens: CLARO },
   {
@@ -186,27 +197,29 @@ export const THEMES: readonly ThemeDef[] = [
   {
     id: "sakura", name: "Sakura", description: "Pétalos pastel y acentos rosados.", category: "anime", scheme: "light", decor: "sakura",
     tokens: build("light", P("#fdf2f5", "#fbe9ef", "#ffffff", "#fff7f9", "#fbe6ec", "#f3d4de", "#e6b9c8",
-      "#3b1f2b", "#62404f", "#86606f", "#c2306b", "#a82459", "#ffffff", "#2f7d4f", "#9a5b07", "#c62828", "#f48fb1", "#c792ea")),
+      "#3b1f2b", "#62404f", "#845e6d", "#c2306b", "#a82459", "#ffffff", "#2a7148", "#9a5b07", "#c62828", "#f48fb1", "#c792ea"),
+      { "accent-2": "#c2468d" }),
   },
   {
     id: "mecha", name: "Mecha", description: "Casco púrpura con HUD verde neón.", category: "anime", scheme: "dark", decor: "mecha",
     tokens: build("dark", P("#120b1f", "#0e0818", "#1a1230", "#221840", "#2c2052", "#34265c", "#4a3a80",
-      "#ece8ff", "#c0b6e6", "#9185c0", "#39ff88", "#6bffa6", "#04140a", "#39ff88", "#ffd23f", "#ff5c7a", "#39ff88", "#9b5cff")),
+      "#ece8ff", "#c0b6e6", "#9489c2", "#39ff88", "#6bffa6", "#04140a", "#39ff88", "#ffd23f", "#ff5c7a", "#39ff88", "#9b5cff")),
   },
   {
     id: "ronin", name: "Rōnin", description: "Tinta sumi sobre papel washi y bermellón.", category: "anime", scheme: "light", decor: "ronin",
     tokens: build("light", P("#f1ebdd", "#e9e1cf", "#faf6ea", "#f4eedf", "#ebe3d0", "#ddd3bc", "#bfb293",
-      "#1a1714", "#403a32", "#6d6556", "#c8321f", "#a82616", "#ffffff", "#2e6b3a", "#8a5a00", "#b3261e", "#c8321f", "#1a1714")),
+      "#1a1714", "#403a32", "#675f52", "#c8321f", "#a82616", "#ffffff", "#2e6b3a", "#8a5a00", "#b3261e", "#c8321f", "#1a1714")),
   },
   {
     id: "bosque", name: "Bosque espiritual", description: "Acuarela de verdes suaves y cálidos.", category: "anime", scheme: "light", decor: "bosque",
     tokens: build("light", P("#eef3e4", "#e5ecd8", "#fbfcf5", "#f3f6e8", "#e8eed9", "#d5dfc0", "#b7c6a0",
-      "#1f2e1c", "#3f5239", "#5f7056", "#2f7a4a", "#256339", "#ffffff", "#2a7a3b", "#94600a", "#b3382c", "#7bbf8e", "#e6b86a")),
+      "#1f2e1c", "#3f5239", "#5c6c53", "#2f7a4a", "#256339", "#ffffff", "#277137", "#94600a", "#b3382c", "#7bbf8e", "#e6b86a"),
+      { "accent-2": "#5b7e4b" }),
   },
   {
     id: "espacio", name: "Espacio profundo", description: "Nave estelar en azul marino y turquesa.", category: "series", scheme: "dark", decor: "espacio",
     tokens: build("dark", P("#070d1c", "#050a16", "#0e1830", "#14203c", "#1b2a4c", "#1f3157", "#2f4780",
-      "#e4edff", "#aebfe0", "#7a8db5", "#3fd0e0", "#6be0ec", "#03121a", "#4ade80", "#fbbf24", "#ff7a7a", "#3fd0e0", "#6c8cff")),
+      "#e4edff", "#aebfe0", "#8293b9", "#3fd0e0", "#6be0ec", "#03121a", "#4ade80", "#fbbf24", "#ff7a7a", "#3fd0e0", "#6c8cff")),
   },
   {
     id: "neon", name: "Neón urbano", description: "Ciudad ciberpunk en cian y magenta.", category: "series", scheme: "dark", decor: "neon",
@@ -221,7 +234,7 @@ export const THEMES: readonly ThemeDef[] = [
   {
     id: "mazmorra", name: "Mazmorra", description: "Oro sobre piedra y madera de dungeon.", category: "juegos", scheme: "dark", decor: "mazmorra",
     tokens: build("dark", P("#16120d", "#110e0a", "#201a13", "#29211a", "#342a20", "#3d3226", "#5a4a36",
-      "#f0e6d2", "#cdbfa3", "#9a8a6c", "#e0b04a", "#f0c466", "#1a1204", "#7cc46a", "#f0a030", "#ef6a5a", "#e0b04a", "#c0623a")),
+      "#f0e6d2", "#cdbfa3", "#a29479", "#e0b04a", "#f0c466", "#1a1204", "#7cc46a", "#f0a030", "#ef6a5a", "#e0b04a", "#c0623a")),
   },
   {
     id: "synthwave", name: "Arcade synthwave", description: "Atardecer morado, naranja y rosa.", category: "juegos", scheme: "dark", decor: "synthwave",
@@ -231,17 +244,19 @@ export const THEMES: readonly ThemeDef[] = [
   {
     id: "pixel", name: "Pixel 8-bit", description: "Paleta de consola retro y esquinas rectas.", category: "juegos", scheme: "dark", decor: "pixel",
     tokens: build("dark", P("#1b1b2f", "#151526", "#232340", "#2b2b4f", "#35355f", "#3f3f78", "#5b5ba8",
-      "#f4f4ff", "#c6c6e8", "#9a9aca", "#ffd23f", "#ffe06b", "#1b1b2f", "#5be37d", "#ff9f1c", "#ff6b6b", "#ff5c5c", "#4cc9f0")),
+      "#f4f4ff", "#c6c6e8", "#a0a0cd", "#ffd23f", "#ffe06b", "#1b1b2f", "#5be37d", "#ff9f1c", "#ff6b6b", "#ff5c5c", "#4cc9f0")),
   },
   {
     id: "vampiro", name: "Vampiro", description: "Gótico en carmesí y negro.", category: "series", scheme: "dark", decor: "vampiro",
     tokens: build("dark", P("#0d0507", "#090305", "#170a0e", "#1f0d13", "#2a1219", "#34161f", "#5a2433",
-      "#f1e4e6", "#cdb3b8", "#9a7c83", "#d4213d", "#ee3b55", "#ffffff", "#6fcf8a", "#e8a33d", "#ff6b6b", "#d4213d", "#8a1530")),
+      "#f1e4e6", "#cdb3b8", "#9a7c83", "#d4213d", "#b91d35", "#ffffff", "#6fcf8a", "#e8a33d", "#ff6b6b", "#d4213d", "#8a1530"),
+      { "focus-ring": "#ee3b55" }),
   },
   {
     id: "hielo", name: "Hielo nórdico", description: "Azules helados y blancos nítidos.", category: "series", scheme: "light", decor: "hielo",
     tokens: build("light", P("#eef5fb", "#e4eef8", "#ffffff", "#f4f9fd", "#e6f0f9", "#d3e2f0", "#b3cbe3",
-      "#10243a", "#3a516b", "#5a7089", "#1f6fd1", "#1659b0", "#ffffff", "#17803d", "#9a5f06", "#cf2f2f", "#5aa9f0", "#9ad7ff")),
+      "#10243a", "#3a516b", "#576c84", "#1f6fd1", "#1659b0", "#ffffff", "#157337", "#9a5f06", "#cf2f2f", "#5aa9f0", "#9ad7ff"),
+      { "accent-2": "#2375cf" }),
   },
 ];
 

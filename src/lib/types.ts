@@ -103,6 +103,14 @@ export interface SystemInfo {
   lockCommand: string;
   hyprlandRunning?: boolean;
   firstRun?: boolean;
+  /** El daemon está en marcha. */
+  daemonRunning?: boolean;
+  /** Por qué no se pudo arrancar el daemon al abrir la app. */
+  daemonError?: string | null;
+  /** Sin systemd: el archivo de monitores arranca de verdad el servicio con Hyprland. */
+  hyprlandAutostart?: boolean;
+  /** `settings.json` existe pero no se puede leer: se usan los valores por defecto. */
+  settingsError?: string | null;
 }
 
 export type ConflictKind = "monitorRule" | "monitorV2Block" | "luaMonitor" | "sourceMonitors";
@@ -121,4 +129,8 @@ export interface TakeoverResult {
   backups: string[];
   includeAdded: boolean;
   monitorsFile: string;
+  /** Si la autoconfiguración quedó activada (puede fallar al final, con el control ya tomado). */
+  autoConfigure: boolean;
+  /** Lo que no se pudo completar después de tomar el control. */
+  warning: string | null;
 }

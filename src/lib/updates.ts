@@ -13,8 +13,11 @@ export const KIND_LABEL: Record<UpdateKind, string> = {
 
 export const kindLabel = (k: UpdateKind) => KIND_LABEL[k] ?? k;
 
-/** Tipos cuyas actualizaciones las gestiona el gestor de paquetes (no se puede alternar ni instalar desde aquí). */
-export const isManualKind = (k: UpdateKind) => k === "nix" || k === "dev";
+/**
+ * Display00 no puede instalar las actualizaciones por sí mismo (no se puede alternar ni
+ * instalar desde aquí). Lo decide el backend: depende también de la arquitectura y la libc.
+ */
+export const isManual = (s: UpdateStatus) => !s.automatic;
 
 /** "hace 2 h" a partir de segundos Unix. */
 export function relativeTime(ts: number | null, nowMs: number = Date.now()): string {
@@ -30,7 +33,10 @@ export function relativeTime(ts: number | null, nowMs: number = Date.now()): str
 }
 
 /** Explicación bajo el interruptor de actualización automática. */
-export function autoExplanation(kind: UpdateKind): string {
+export function autoExplanation(kind: UpdateKind, automatic = true): string {
+  if (!automatic && kind !== "nix" && kind !== "dev") {
+    return "En este sistema Display00 no puede actualizarse solo.";
+  }
   switch (kind) {
     case "deb":
     case "rpm":

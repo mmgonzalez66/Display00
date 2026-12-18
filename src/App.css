@@ -63,10 +63,11 @@ button:active:not(:disabled) {
 button:disabled { opacity: .45; cursor: not-allowed; }
 
 select:hover:not(:disabled), input:hover:not(:disabled) { border-color: var(--muted); }
-select:focus-visible, input:focus-visible, button:focus-visible {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
+/* Foco de teclado: contorno opaco de 2px en --focus-ring (3:1 sobre los fondos, ver
+   themes.test.ts). Con outline y no con box-shadow: las reglas que quitan la sombra (pestaña
+   activa, segmentado, botones sin borde, capas de estilo) ya no borran el indicador. */
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+select:focus-visible, input:focus-visible { border-color: var(--accent); }
 
 button.primary {
   background: var(--accent);
@@ -80,10 +81,6 @@ button.ghost, button.icon, .tab {
   background: transparent; border-color: transparent; box-shadow: none;
 }
 button.ghost:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
-/* La regla anterior anulaba el anillo de foco de teclado (misma especificidad, va después). */
-button.ghost:focus-visible, button.icon:focus-visible {
-  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring);
-}
 
 button.icon {
   display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
@@ -110,9 +107,13 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
 
 .monitor-tabs {
   position: relative; /* referencia del indicador deslizante (useSlidingIndicator) */
-  display: flex; gap: 2px; flex: 1; justify-content: center; min-width: 0;
+  display: flex; gap: 2px; flex: 1; justify-content: flex-start; min-width: 0;
   padding: 3px; scrollbar-width: none;
 }
+/* Centradas con márgenes automáticos: con justify-content: center, si no caben, el principio
+   de la primera pestaña queda fuera del área desplazable y no se puede alcanzar. */
+.monitor-tabs > .tab:first-of-type { margin-left: auto; }
+.monitor-tabs > :last-child { margin-right: auto; }
 /* Desplazable solo si las pestañas no caben (lo detecta useSlidingIndicator): con scroll,
    WebKitGTK anima el indicador en el hilo principal, a la mitad de fotogramas. */
 .monitor-tabs.overflowing { overflow-x: auto; }
@@ -142,6 +143,9 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
   border: 1px solid var(--border); box-shadow: var(--shadow-sm);
 }
 .tab.off span { text-decoration: line-through; text-decoration-color: var(--muted); opacity: .7; }
+/* Foco por dentro: .monitor-tabs recorta lo que sobresale cuando se desplaza, y en el
+   segmentado y en .tabs el contorno de fuera pisaría el botón vecino. */
+:is(.tab, .segmented button, .tabs button):focus-visible { outline-offset: -2px; }
 
 /* ------------------------------------------------------------- Avisos */
 .error {
@@ -193,7 +197,8 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
   position: absolute; left: 0; right: 0; margin: 0; padding: 0 24px; text-align: center;
   color: var(--muted); font-size: var(--fs-sm); pointer-events: none;
 }
-.canvas-hint { top: 16px; }
+/* --text-2: va sobre la rejilla y los decorados del tema, donde --muted baja de 4,5:1. */
+.canvas-hint { top: 16px; color: var(--text-2); }
 .canvas-empty {
   top: 50%; transform: translateY(-50%); font-size: var(--fs-base);
   display: flex; flex-direction: column; align-items: center; gap: 12px;
@@ -221,6 +226,9 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
 .canvas.animate .monitor:not(.dragging):not(.following) {
   transition: transform var(--t-slow) var(--ease-out), opacity var(--t) var(--ease);
 }
+/* Con las flechas (.kbd, mientras se afina con el teclado) la tarjeta y sus duplicadas van en
+   seco a cada pulsación; la recolocación de después sí se desliza. anime.css repite la regla. */
+.canvas.kbd .monitor:is(.selected, .mirror, .following):not(.dragging) { transition: none; }
 /* Al seleccionarla (pestaña, clic o teclado), la pantalla "late" una vez. `scale` se compone
    con el transform de la posición y lo anima la GPU. */
 .monitor.selected { animation: tile-pick var(--t-slow) var(--ease-out); }
@@ -228,7 +236,6 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
 .monitor.internal { --chin: 9px; }
 .monitor:hover { --bezel-c: color-mix(in srgb, var(--muted) 45%, var(--surface-3)); }
 .monitor:active { cursor: grabbing; }
-.monitor:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--accent-ring), var(--tile-shadow); }
 .monitor.selected {
   box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-ring), var(--tile-shadow);
 }
@@ -239,6 +246,12 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
   cursor: pointer; z-index: 2; opacity: .85; background: var(--mirror-bg);
   outline: 1.5px dashed var(--muted); outline-offset: -1.5px;
 }
+/* Foco: contorno opaco separado del anillo de selección por un hueco (la enfocada es la
+   seleccionada; el halo translúcido no llega a 3:1). Va después de .disabled y .mirror,
+   que también usan outline. */
+.monitor:focus-visible,
+.monitor.disabled.selected:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.monitor.selected:focus-visible:not(.dragging) { box-shadow: 0 0 0 2px var(--accent), var(--tile-shadow); }
 
 .monitor-screen {
   position: relative; width: 100%; height: 100%; overflow: hidden; text-align: center;
@@ -262,8 +275,9 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
   font-size: var(--fs-sm); line-height: 1.3; color: var(--muted); font-variant-numeric: tabular-nums;
 }
 .monitor-info > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* --text-2: a 10 px y bajo el brillo del cristal, --muted no llega a 4,5:1. */
 .monitor-port, .monitor-pos {
-  position: absolute; font-size: 10px; line-height: 12px; color: var(--muted); white-space: nowrap;
+  position: absolute; font-size: 10px; line-height: 12px; color: var(--text-2); white-space: nowrap;
 }
 /* El puerto deja sitio al punto de pantalla enfocada (arriba a la derecha). */
 .monitor-port {
@@ -320,6 +334,12 @@ button.icon:hover:not(:disabled) { color: var(--text); background: var(--hover);
 @keyframes panel-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes panel-in-r { from { opacity: 0; transform: translateX(18px); } }
 @keyframes panel-in-l { from { opacity: 0; transform: translateX(-18px); } }
+/* Con el teclado (html.kbd-nav, ver src/lib/inputMode.ts), seleccionar es inmediato: ni latido
+   ni panel escalonado. Duración 0 en lugar de `animation: none`: al volver al ratón no cambia
+   el nombre de la animación, así que no se repite sobre lo que ya está en pantalla. */
+html.kbd-nav :is(.monitor.selected, .panel, .panel > :not(.panel-body), .panel-body > *) {
+  animation-duration: 0s !important; animation-delay: 0s !important;
+}
 .panel-head { display: flex; flex-direction: column; gap: 4px; }
 .panel-sub { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: var(--fs-sm); color: var(--muted); }
 .panel-sub code { font-size: var(--fs-sm); }
@@ -388,7 +408,7 @@ fieldset.plain:disabled { opacity: .45; }
 .toggle input:checked + .toggle-track::after { transform: translateX(16px); }
 .toggle:active .toggle-track::after { width: 20px; }
 .toggle:active input:checked + .toggle-track::after { transform: translateX(12px); }
-.toggle input:focus-visible + .toggle-track { box-shadow: 0 0 0 3px var(--accent-ring); }
+.toggle input:focus-visible + .toggle-track { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 /* --------------------------------------------- Control segmentado */
 .segmented {
@@ -416,7 +436,6 @@ fieldset.plain:disabled { opacity: .45; }
 .segmented button:hover:not(:disabled) { color: var(--text); background: transparent; }
 .segmented button.active,
 .segmented button.active:hover:not(:disabled) { background: transparent; color: var(--text); box-shadow: none; }
-.segmented button:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring); }
 
 /* ------------------------------------------------------ Tarjeta de tapa */
 .card {

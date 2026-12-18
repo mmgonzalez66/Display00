@@ -41,6 +41,7 @@ import {
 } from "./lib/api";
 import { isNoHyprland, restoreSummary, takeoverSummary } from "./lib/conflicts";
 import { showUpdatePill } from "./lib/updates";
+import { INCLUDE_DISMISSED_KEY, includeKey, showIncludeNotice } from "./lib/includeNotice";
 import { arrange, layoutProblem } from "./lib/layout";
 import { settle } from "./lib/snap";
 import { reflowsLayout, settleMonitor } from "./lib/reflow";
@@ -50,8 +51,9 @@ import { WhatsNew } from "./components/WhatsNew";
 import { markSeen, parseChangelog, whatsNewToShow, type ChangelogEntry } from "./lib/changelog";
 import changelogMd from "../CHANGELOG.md?raw";
 import pkg from "../package.json";
-import { useDialog } from "./lib/useDialog";
+import { focusSelectedMonitor, useDialog } from "./lib/useDialog";
 import { useSlidingIndicator } from "./lib/useSlidingIndicator";
+import { arrowsMoveMonitor } from "./lib/keys";
 import { editable, mergeMonitors, sameMonitors } from "./lib/merge";
 import "./App.css";
 
@@ -61,6 +63,10 @@ export default function App() {
   const [original, setOriginal] = useState<Monitor[]>([]);
   const originalRef = useRef<Monitor[]>([]);
   const hyprDown = useRef(false); // la pantalla "Hyprland no está en ejecución" está visible
+  // Hasta que se pinta el arranque, el último aviso de "monitors-changed" (más reciente que la
+  // lectura del arranque, que espera también a sistema y ajustes) se guarda aquí.
+  const booted = useRef(false);
+  const early = useRef<Monitor[] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   // Sentido del último cambio de pantalla (1: hacia la derecha, -1: izquierda): el panel
   // entra desde ese lado.
@@ -75,6 +81,7 @@ export default function App() {
   const monitorsRef = useRef<Monitor[]>([]);
   monitorsRef.current = monitors;
   const nudgeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [nudging, setNudging] = useState(false); // flechas: la tarjeta sigue sin deslizarse
   const [preview, setPreview] = useState<ConfigPreview | null>(null);
   const [format, setFormat] = useState<"lua" | "conf">("lua");
   const [pending, setPending] = useState<number | null>(null); // segundos para revertir
@@ -91,28 +98,32 @@ export default function App() {
   const [autoDlg, setAutoDlg] = useState<"enable" | "disable" | "restore" | null>(null);
   const [onboarded, setOnboarded] = useState(false);
   const [retrying, setRetrying] = useState(false);
-  const [includeDismissed, setIncludeDismissed] = useState(false);
+  const [includeDismissed, setIncludeDismissed] = useState(() =>
+    localStorage.getItem(INCLUDE_DISMISSED_KEY),
+  );
+  const [includeHidden, setIncludeHidden] = useState(false); // descartado en esta sesión
   const changelog = useMemo(() => parseChangelog(changelogMd), []);
   const [whatsNew, setWhatsNew] = useState<ChangelogEntry[] | null>(null);
   const whatsNewChecked = useRef(false);
   const refreshSys = useCallback(() => {
     systemInfo().then(setSysInfo).catch(() => {});
   }, []);
-  useEffect(refreshSys, [refreshSys]);
-  useEffect(() => {
-    getSettings()
-      .then((s) => {
-        setAutoOn(s.autoConfigure);
-        if (typeof s.autoUpdate === "boolean") setAutoUpdate(s.autoUpdate);
-      })
-      .catch(() => {});
-    updateStatus().then(setUpd); // sin red; si falta el comando, queda oculto
-  }, []);
 
   const flash = useCallback(
     (msg: string, kind: "ok" | "error" = "ok") => setToast({ msg, kind }),
     [],
   );
+  // Ajustes ilegibles: se usan los valores por defecto y lo próximo que se guarde los
+  // reemplazará (con copia del archivo roto). Que no pase sin que el usuario lo sepa.
+  const settingsError = sysInfo?.settingsError;
+  useEffect(() => {
+    if (settingsError) {
+      flash(
+        `No se pudieron leer tus ajustes (${settingsError}). Se usan los valores por defecto; al guardar un cambio se conservará una copia del archivo.`,
+        "error",
+      );
+    }
+  }, [settingsError, flash]);
   const fail = useCallback(
     (e: unknown) => {
       const msg = String(e);
@@ -127,9 +138,8 @@ export default function App() {
     setCanUndo(false);
   }, []);
 
-  const load = useCallback(async () => {
-    try {
-      const ms = await getMonitors();
+  const showMonitors = useCallback(
+    (ms: Monitor[]) => {
       setMonitors(ms);
       setOriginal(ms);
       originalRef.current = ms;
@@ -139,21 +149,64 @@ export default function App() {
         ms.some((m) => m.id === s) ? s : (ms.find((m) => m.focused)?.id ?? ms[0]?.id ?? null),
       );
       setError(null);
+    },
+    [resetHistory],
+  );
+
+  const load = useCallback(async () => {
+    try {
+      showMonitors(await getMonitors());
     } catch (e) {
       setError(String(e));
     } finally {
       setLoaded(true);
     }
-  }, [resetHistory]);
+  }, [showMonitors]);
 
+  // Arranque: lo que decide la disposición (pantallas, aviso de include, botón de
+  // autoconfiguración y pastilla de versión) se pinta en un solo paso. Si cada respuesta
+  // llegara por su lado, empujaría lo que ya se ve: pestañas, lienzo y panel.
   useEffect(() => {
-    load();
-  }, [load]);
+    let live = true;
+    const upd = updateStatus(); // si falta el comando, queda oculto
+    // Sin una consulta guardada, update_status pregunta a GitHub: no esperar a la red.
+    const updSoon = Promise.race([upd, new Promise<undefined>((r) => setTimeout(r, 300))]);
+    Promise.all([
+      getMonitors().then(
+        (ms) => ({ ms }),
+        (e: unknown) => ({ err: String(e) }),
+      ),
+      systemInfo(),
+      getSettings().catch(() => null),
+      updSoon,
+    ]).then(([m, info, s, u]) => {
+      if (!live) return;
+      booted.current = true;
+      const ms = early.current ?? ("ms" in m ? m.ms : null);
+      if (ms) showMonitors(ms);
+      else if ("err" in m) setError(m.err);
+      setLoaded(true);
+      setSysInfo(info);
+      if (s) {
+        setAutoOn(s.autoConfigure);
+        if (typeof s.autoUpdate === "boolean") setAutoUpdate(s.autoUpdate);
+      }
+      if (u !== undefined) setUpd(u);
+      else upd.then((v) => live && setUpd(v));
+    });
+    return () => {
+      live = false;
+    };
+  }, [showMonitors]);
 
   // Tiempo real: el backend avisa cuando cambia algo en Hyprland.
   useEffect(() => {
     const un = listen<Monitor[]>("monitors-changed", (e) => {
       const next = e.payload;
+      if (!booted.current) {
+        early.current = next;
+        return;
+      }
       // Sin cambios reales (p. ej. el primer aviso tras el arranque): no re-renderizar.
       if (!hyprDown.current && sameMonitors(originalRef.current, next)) return;
       // Capturar el estado anterior ANTES: el actualizador de setMonitors se ejecuta más
@@ -319,6 +372,13 @@ export default function App() {
     }
   };
 
+  // El diálogo devuelve el foco a «Aplicar cambios», pero la barra desaparece al recargar:
+  // que no se quede fuera de todo (en <body>).
+  const keepFocus = () =>
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) focusSelectedMonitor();
+    });
+
   const keep = async () => {
     setPending(null);
     try {
@@ -328,6 +388,7 @@ export default function App() {
     } catch (e) {
       fail(e);
     }
+    keepFocus();
   };
 
   const revert = async () => {
@@ -339,13 +400,15 @@ export default function App() {
     } catch (e) {
       fail(e);
     }
+    keepFocus();
   };
 
   /** Toma el control: desactiva reglas previas, activa la autoconfiguración y calcula el plan. */
   const doTakeover = async (): Promise<Monitor[] | null> => {
     const r = await takeover();
-    setAutoOn(true); // el comando ya guarda el ajuste y arranca el servicio
-    flash(takeoverSummary(r));
+    // El comando ya guarda el ajuste y arranca el servicio (si falla, lo avisa en `warning`).
+    setAutoOn(r.autoConfigure);
+    flash(takeoverSummary(r), r.warning ? "error" : "ok");
     try {
       return await autoPlan();
     } catch (e) {
@@ -445,9 +508,12 @@ export default function App() {
       const me = monitorsRef.current.find((m) => m.id === selected);
       if (!me || me.disabled || me.mirror) return;
       update(me.id, { x: me.x + dx, y: me.y + dy });
-      // Al dejar de pulsar, se recoloca para que no quede suelta ni solapada.
+      setNudging(true);
+      // Al dejar de pulsar, se recoloca para que no quede suelta ni solapada; esa recolocación
+      // sí se desliza (se quita `nudging` en el mismo render).
       clearTimeout(nudgeTimer.current);
       nudgeTimer.current = setTimeout(() => {
+        setNudging(false);
         const ms = monitorsRef.current;
         const t = ms.find((m) => m.id === me.id);
         if (!t) return;
@@ -473,7 +539,7 @@ export default function App() {
         act.current.undo();
       } else if (e.key === "Escape" && !typing) {
         act.current.discard();
-      } else if (e.key.startsWith("Arrow") && !typing && !mod && !e.altKey) {
+      } else if (e.key.startsWith("Arrow") && arrowsMoveMonitor(el) && !mod && !e.altKey) {
         const d = e.shiftKey ? 100 : 10;
         const v = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
         if (v) {
@@ -507,7 +573,13 @@ export default function App() {
           <h1>Display00</h1>
         </div>
 
-        <nav ref={tabsRef} className="monitor-tabs" aria-label="Pantallas">
+        <nav
+          ref={tabsRef}
+          className="monitor-tabs"
+          aria-label="Pantallas"
+          // Vacía (arrancando) sería una franja que luego crece: no se pinta hasta tener pestañas.
+          style={monitors.length ? undefined : { visibility: "hidden" }}
+        >
           <span ref={tabInd} className="tab-ind" aria-hidden="true" />
           {monitors.map((m) => (
             <button
@@ -515,7 +587,8 @@ export default function App() {
               className={`tab ${m.id === selected ? "active" : ""} ${m.disabled ? "off" : ""}`}
               onClick={() => choose(m.id)}
               title={m.description || friendlyName(m)}
-              aria-label={friendlyName(m)}
+              aria-label={`${friendlyName(m)}${m.disabled ? ", desactivada" : ""}`}
+              aria-current={m.id === selected ? "true" : undefined}
             >
               {isInternal(m) ? <IconLaptop /> : <IconMonitor />}
               <span>{friendlyName(m)}</span>
@@ -536,19 +609,33 @@ export default function App() {
               Nueva versión v{upd!.latest!.replace(/^v/, "")} disponible
             </button>
           )}
-          {autoOn !== null && (
-            <button
-              className={`auto-btn ${autoOn ? "on" : ""}`}
-              onClick={() => requestAuto(!autoOn)}
-              title={autoOn ? "Autoconfiguración activada: Display00 gestiona las pantallas" : "Activar la autoconfiguración"}
-              aria-label={`Autoconfiguración: ${autoOn ? "activada" : "desactivada"}`}
-            >
-              <IconAuto />
-              <span className="auto-long">Autoconfiguración</span>
-              <span className="auto-short">Auto</span>
-              <span className="auto-state">{autoOn ? "Activada" : "Desactivada"}</span>
-            </button>
-          )}
+          {/* Siempre presente y del mismo ancho (la etiqueta reserva la más larga): si apareciera
+              al llegar los ajustes, o cambiara de ancho, desplazaría las pestañas. */}
+          <button
+            className={`auto-btn ${autoOn ? "on" : ""}`}
+            onClick={() => autoOn !== null && requestAuto(!autoOn)}
+            disabled={autoOn === null}
+            title={
+              autoOn === null
+                ? undefined
+                : autoOn
+                  ? "Autoconfiguración activada: Display00 gestiona las pantallas"
+                  : "Activar la autoconfiguración"
+            }
+            aria-label={
+              autoOn === null ? "Autoconfiguración" : `Autoconfiguración: ${autoOn ? "activada" : "desactivada"}`
+            }
+          >
+            <IconAuto />
+            <span className="auto-long">Autoconfiguración</span>
+            <span className="auto-short">Auto</span>
+            <span className="auto-state">
+              <span className="auto-labels">
+                <span>{autoOn === null ? "" : autoOn ? "Activada" : "Desactivada"}</span>
+                <span aria-hidden="true" data-sizer="">Desactivada</span>
+              </span>
+            </span>
+          </button>
           <span className="sep" />
           <button
             className="icon"
@@ -612,35 +699,47 @@ export default function App() {
         </div>
       )}
 
-      {sysInfo && !sysInfo.include.included && !includeDismissed && (
+      {sysInfo && !includeHidden && showIncludeNotice(sysInfo.include, includeDismissed) && (
         <IncludeBanner
           info={sysInfo}
           onDone={refreshSys}
-          onDismiss={() => setIncludeDismissed(true)}
+          onDismiss={() => {
+            setIncludeHidden(true);
+            // Solo de lectura: se recuerda para los próximos arranques (ver showIncludeNotice).
+            if (!sysInfo.include.writable) {
+              const k = includeKey(sysInfo.include);
+              localStorage.setItem(INCLUDE_DISMISSED_KEY, k);
+              setIncludeDismissed(k);
+            }
+          }}
           onToast={flash}
         />
       )}
 
-      <main className="content" data-dir={dir}>
-        <LayoutCanvas
-          monitors={monitors}
-          loaded={loaded}
-          fitKey={fitKey}
-          onRetry={load}
-          selected={selected}
-          onSelect={choose}
-          onMove={onMove}
-        />
-        {current && (
-          <MonitorPanel
-            key={current.id}
-            monitor={current}
-            original={currentOriginal}
+      {/* Hasta que llega el arranque no se pinta: el aviso de include, que llega con él, lo
+          desplazaría. */}
+      {loaded && (
+        <main className="content" data-dir={dir}>
+          <LayoutCanvas
             monitors={monitors}
-            onChange={onPanelChange}
+            fitKey={fitKey}
+            nudging={nudging}
+            onRetry={load}
+            selected={selected}
+            onSelect={choose}
+            onMove={onMove}
           />
-        )}
-      </main>
+          {current && (
+            <MonitorPanel
+              key={current.id}
+              monitor={current}
+              original={currentOriginal}
+              monitors={monitors}
+              onChange={onPanelChange}
+            />
+          )}
+        </main>
+      )}
 
       {(dirty || busy) && (
         <div className="action-bar">
@@ -733,6 +832,7 @@ export default function App() {
             refreshSys();
             void applyPlan(plan && plan.length ? plan : null);
           }}
+          onError={(msg) => flash(msg, "error")}
         />
       )}
 

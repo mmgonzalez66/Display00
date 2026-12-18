@@ -67,7 +67,8 @@ export function EnableAutoDialog({ onConfirm, onClose }: EnableProps) {
   };
 
   return (
-    <div className="dlg-backdrop stack" onClick={() => !busy && onClose()}>
+    // Anclado arriba: la lista de reglas llega después y, centrado, el diálogo se recolocaría.
+    <div className="dlg-backdrop stack top" onClick={() => !busy && onClose()}>
       <div
         ref={ref}
         className="dlg"

@@ -56,7 +56,11 @@ pub(crate) fn physical_monitors_of(hypr: &Hyprland) -> Result<Vec<Monitor>, Stri
 
 /// Genera (sin escribir nada) la configuración para la disposición indicada.
 #[tauri::command]
-fn preview_config(monitors: Vec<Monitor>) -> ConfigPreview {
+fn preview_config(mut monitors: Vec<Monitor>) -> ConfigPreview {
+    // Como al aplicar desde la app (ver `apply_monitors`): con el modeline HDMI permitido.
+    for m in &mut monitors {
+        m.modeline_ok = true;
+    }
     ConfigPreview {
         lua: config::to_lua(&monitors),
         conf: config::to_conf(&monitors),
@@ -94,7 +98,10 @@ fn store_settings(settings: &Settings) -> Result<(), String> {
     // la interfaz muestra el error y el valor anterior.
     let bin = daemon_bin()?;
     settings.save()?;
-    service::sync(settings, bin.as_deref())
+    service::sync(settings, bin.as_deref())?;
+    // El servicio ya arranca: un error del arranque al abrir la app quedó viejo.
+    *DAEMON_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    Ok(())
 }
 
 /// Binario del daemon, o `None` si la unidad la gestiona un paquete; error si no hay forma
@@ -138,7 +145,8 @@ struct KnownMonitor {
 /// Monitores recordados (los conectados primero).
 #[tauri::command]
 async fn known_monitors() -> Result<Vec<KnownMonitor>, String> {
-    let db = profiles::Db::load().ok().flatten().unwrap_or_default();
+    // Un monitors.json ilegible es un error que mostrar, no «ningún monitor recordado».
+    let db = profiles::Db::load()?.unwrap_or_default();
     let connected: Vec<String> = hyprland()
         .and_then(|h| h.monitors())
         .map(|ms| {
@@ -187,7 +195,17 @@ struct SystemInfo {
     hyprland_running: bool,
     /// No existe todavía `~/.config/display00/settings.json`.
     first_run: bool,
+    daemon_running: bool,
+    /// Por qué no se pudo arrancar el daemon al abrir la app (si sigue parado).
+    daemon_error: Option<String>,
+    /// Sin systemd: el fichero de monitores arranca de verdad el daemon con Hyprland.
+    hyprland_autostart: bool,
+    /// `settings.json` existe pero no se puede leer: se usan los valores por defecto.
+    settings_error: Option<String>,
 }
+
+/// Error de `service::ensure_running` al abrir la app, para mostrarlo en Ajustes.
+static DAEMON_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 /// Información del entorno para que la interfaz adapte avisos y opciones.
 #[tauri::command]
@@ -200,7 +218,17 @@ async fn system_info() -> SystemInfo {
         } else {
             "loginctl lock-session"
         };
+    let daemon_running = service::is_running();
     SystemInfo {
+        daemon_running,
+        daemon_error: if daemon_running {
+            None
+        } else {
+            DAEMON_ERROR
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone()
+        },
         hyprland_running: hypr.is_some(),
         first_run: !Settings::exists() && matches!(profiles::Db::load(), Ok(None)),
         flavor: hypr.as_ref().map_or(include.flavor, Hyprland::flavor),
@@ -212,6 +240,8 @@ async fn system_info() -> SystemInfo {
         service_manager: service::service_manager(),
         service_managed: service::is_managed(),
         lock_command: lock_command.into(),
+        hyprland_autostart: config::autostart_programmed(),
+        settings_error: display00_core::settings::problem(),
     }
 }
 
@@ -235,6 +265,10 @@ struct TakeoverReport {
     backups: Vec<String>,
     include_added: bool,
     monitors_file: String,
+    /// Si la autoconfiguración quedó activada.
+    auto_configure: bool,
+    /// Lo que no se pudo completar con el control ya tomado.
+    warning: Option<String>,
 }
 
 /// Recarga Hyprland para que lea la configuración ya escrita. El fichero de monitores Lua
@@ -273,20 +307,33 @@ async fn takeover() -> Result<TakeoverReport, String> {
     let monitors_file = config::save(&monitors)?;
     let include_added = !config::include_status().included;
     let main = config::include_status().main;
-    let snapshot = std::fs::read(&main).ok();
+    // Copia para deshacer el include (None: el fichero no existía). Si no se puede leer, no
+    // se toca nada: no habría forma de deshacerlo.
+    let snapshot = if include_added {
+        match std::fs::read(&main) {
+            Ok(b) => Some(b),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("No se pudo leer {}: {e}", main.display())),
+        }
+    } else {
+        None
+    };
     if include_added {
         config::add_include()?;
     }
     let backups = match takeover::disable(&conflicts) {
         Ok(b) => b,
-        Err(e) => {
+        Err(e) if include_added => {
             // Deshace el include para que el estado quede como estaba.
-            if include_added && let Some(orig) = snapshot {
-                // Atómico y a través del enlace: un fallo aquí no puede dejarlo vacío.
-                let _ = config::write_atomic(&main, &String::from_utf8_lossy(&orig));
-            }
-            return Err(e);
+            return Err(match undo_include(&main, snapshot.as_deref()) {
+                Ok(()) => e,
+                Err(u) => format!(
+                    "{e}. Tampoco se pudo quitar el include de {}: {u}",
+                    main.display()
+                ),
+            });
         }
+        Err(e) => return Err(e),
     };
     let mut files: Vec<String> = conflicts
         .iter()
@@ -297,10 +344,17 @@ async fn takeover() -> Result<TakeoverReport, String> {
     if let Err(e) = reload_config(&hypr, true) {
         eprintln!("Display00: {e}");
     }
+    // La configuración ya es de Display00: un fallo al activar el servicio no la deshace.
+    // Se avisa (en vez de un error que haría creer que no se tocó nada) y la interfaz
+    // muestra el estado real del ajuste.
     let mut settings = Settings::load();
     settings.auto_configure = true;
-    store_settings(&settings)?;
+    let stored = store_settings(&settings);
+    let auto_configure = Settings::load().auto_configure;
+    let warning = stored.err().map(|e| takeover_warning(&e, auto_configure));
     Ok(TakeoverReport {
+        auto_configure,
+        warning,
         disabled: conflicts
             .iter()
             .map(|c| c.end_line - c.start_line + 1)
@@ -310,6 +364,16 @@ async fn takeover() -> Result<TakeoverReport, String> {
         include_added,
         monitors_file: monitors_file.display().to_string(),
     })
+}
+
+/// Devuelve el fichero principal de Hyprland a `snapshot` (su contenido antes de añadir el
+/// include; `None` si no existía). Atómico y a través del enlace: un fallo no lo deja vacío.
+fn undo_include(main: &std::path::Path, snapshot: Option<&[u8]>) -> Result<(), String> {
+    match snapshot {
+        Some(orig) => config::write_atomic(main, &String::from_utf8_lossy(orig)),
+        None => std::fs::remove_file(main),
+    }
+    .map_err(|e| e.to_string())
 }
 
 /// Devuelve el control a la configuración previa y desactiva la autoconfiguración.
@@ -414,15 +478,69 @@ fn revert_locked(p: &mut Pending) -> Option<Result<(), String>> {
     p.id += 1;
     p.applied = None;
     let prev = p.previous.take()?;
-    let try_once = || hyprland().and_then(|h| config::apply(&h, &prev));
-    let r = try_once().or_else(|_| {
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        try_once()
-    });
+    let r = retry_once(
+        || hyprland().and_then(|h| config::apply(&h, &prev)),
+        RETRY_PAUSE,
+    );
     if r.is_ok() {
-        profiles::mark_pending(false);
+        clear_pending();
     }
     Some(r)
+}
+
+/// Aviso cuando el takeover terminó pero no se pudo activar la autoconfiguración, según
+/// si el ajuste llegó a guardarse (`auto_on`) o no.
+fn takeover_warning(e: &str, auto_on: bool) -> String {
+    if auto_on {
+        format!(
+            "La autoconfiguración está activada, pero no se pudo arrancar el servicio que la \
+             aplica: {e}. Vuelve a activarla para reintentarlo."
+        )
+    } else {
+        format!(
+            "No se pudo activar la autoconfiguración: {e}. Vuelve a activarla para \
+             reintentarlo, o restaura la configuración anterior desde Ajustes."
+        )
+    }
+}
+
+/// Quita la marca de cambio pendiente. Si no se puede, el daemon la da por abandonada al
+/// caducar y restaura lo recordado: se registra para poder explicarlo.
+fn clear_pending() {
+    if let Err(e) = profiles::mark_pending(false) {
+        eprintln!("Display00: no se pudo quitar la marca de prueba: {e}");
+    }
+}
+
+/// Pausa antes del segundo intento de volver a una disposición (un fallo de `hyprctl`
+/// suele ser pasajero: Hyprland ocupado o recargando).
+const RETRY_PAUSE: Duration = Duration::from_millis(500);
+
+/// `f`, y si falla, otra vez tras `pause`.
+fn retry_once(f: impl Fn() -> Result<(), String>, pause: Duration) -> Result<(), String> {
+    f().or_else(|_| {
+        std::thread::sleep(pause);
+        f()
+    })
+}
+
+/// Tras un `apply` fallido y el intento de volver a la disposición anterior (`back`):
+/// el error a mostrar y si se puede quitar la marca de pendiente. Como en
+/// [`revert_locked`], si volver atrás también falla la marca se deja (al caducar, el daemon
+/// restaura lo recordado en vez de aprender la disposición a medias). Si había otro cambio
+/// en prueba, la marca es suya.
+fn failed_apply_outcome(
+    err: String,
+    back: Result<(), String>,
+    had_pending: bool,
+) -> (String, bool) {
+    match back {
+        Ok(()) => (err, !had_pending),
+        Err(b) => (
+            format!("{err}. Tampoco se pudo volver a la disposición anterior: {b}"),
+            false,
+        ),
+    }
 }
 
 /// Comprueba que la disposición es segura de aplicar: al menos una pantalla activa y
@@ -490,19 +608,25 @@ async fn apply_monitors(
     }
     // Si ya había un cambio pendiente, se conserva su "anterior" original.
     let previous = lock(&state).previous.clone().unwrap_or(live);
-    // La marca va antes de tocar nada: el daemon no debe aprender el estado intermedio.
-    profiles::mark_pending(true);
+    // La marca va antes de tocar nada: el daemon no debe aprender el estado intermedio. Sin
+    // ella la prueba no es segura (el daemon podría deshacer o aprender el cambio).
+    profiles::mark_pending(true)
+        .map_err(|e| format!("No se pudo preparar la prueba de {REVERT_SECS} s: {e}"))?;
     if let Err(e) = config::apply(&hypr, &monitors) {
         // Un fallo a medias deja la disposición mezclada: se intenta volver a la anterior.
-        let _ = config::apply(&hypr, &previous);
-        if lock(&state).previous.is_none() {
-            profiles::mark_pending(false);
+        let back = retry_once(|| config::apply(&hypr, &previous), RETRY_PAUSE);
+        let (err, clear) = failed_apply_outcome(e, back, lock(&state).previous.is_some());
+        if clear {
+            clear_pending();
         }
-        return Err(e);
+        return Err(err);
     }
 
     // Renueva la marca: la prueba de REVERT_SECS empieza ahora, no cuando empezó a aplicarse.
-    profiles::mark_pending(true);
+    // Si falla, sigue la de antes (su plazo cubre de sobra la prueba).
+    if let Err(e) = profiles::mark_pending(true) {
+        eprintln!("Display00: no se pudo renovar la marca de prueba: {e}");
+    }
     let id = {
         let mut p = lock(&state);
         p.id += 1;
@@ -550,7 +674,7 @@ async fn confirm_apply(state: State<'_, PendingState>) -> Result<String, String>
             .map(|p| p.display().to_string())
         }
     };
-    profiles::mark_pending(false);
+    clear_pending();
     result
 }
 
@@ -560,7 +684,7 @@ async fn revert_apply(state: State<'_, PendingState>) -> Result<(), String> {
     match revert_locked(&mut lock(&state)) {
         Some(r) => r,
         None => {
-            profiles::mark_pending(false); // nada pendiente: limpiar una marca huérfana
+            clear_pending(); // nada pendiente: limpiar una marca huérfana
             Ok(())
         }
     }
@@ -635,6 +759,7 @@ pub fn run() {
             std::thread::spawn(|| {
                 if let Err(e) = service::ensure_running() {
                     eprintln!("Display00: no se pudo asegurar el daemon: {e}");
+                    *DAEMON_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
                 }
             });
             Ok(())
@@ -708,4 +833,105 @@ fn serve_focus(listener: Option<UnixListener>, app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regresión: si aplicar fallaba y volver atrás también, el segundo error se descartaba
+    /// y se quitaba la marca de pendiente, así que el daemon aprendía la disposición a
+    /// medias. Como en `revert_locked`, la marca se deja y el error lo cuenta.
+    #[test]
+    fn si_tampoco_se_puede_volver_atras_la_marca_se_queda() {
+        let (err, clear) = failed_apply_outcome("falla A".into(), Err("falla B".into()), false);
+        assert!(!clear, "la marca debe quedarse");
+        assert!(err.contains("falla A") && err.contains("falla B"), "{err}");
+    }
+
+    /// Regresión: `apply_monitors` permite el modeline HDMI (`modeline_ok`) y la vista
+    /// previa no: con un modo de televisión mostraba una regla distinta de la aplicada.
+    #[test]
+    fn la_vista_previa_muestra_el_modo_que_se_aplicara() {
+        let hdmi: Monitor = serde_json::from_value(serde_json::json!({
+            "name": "HDMI-A-1", "description": "AOC 25G3ZM X", "width": 1920,
+            "height": 1080, "refreshRate": 60.0, "scale": 1.0,
+            "availableModes": ["1920x1080@60.00Hz", "1920x1080@59.94Hz"]
+        }))
+        .unwrap();
+        let p = preview_config(vec![hdmi]);
+        assert!(p.conf.contains("modeline 138.50"), "{}", p.conf);
+        assert!(p.lua.contains("modeline 138.50"), "{}", p.lua);
+    }
+
+    /// Regresión: si el ajuste quedó guardado pero el servicio no arrancó, el aviso decía
+    /// «No se pudo activar la autoconfiguración» con el interruptor en «Activada».
+    #[test]
+    fn el_aviso_del_takeover_cuadra_con_el_ajuste() {
+        let on = takeover_warning("sin systemctl", true);
+        assert!(
+            on.starts_with("La autoconfiguración está activada, pero"),
+            "{on}"
+        );
+        assert!(on.contains("sin systemctl"), "{on}");
+        let off = takeover_warning("disco lleno", false);
+        assert!(
+            off.starts_with("No se pudo activar la autoconfiguración: disco lleno"),
+            "{off}"
+        );
+    }
+
+    #[test]
+    fn deshacer_el_include_devuelve_el_fichero_principal() {
+        let dir = std::env::temp_dir().join(format!("d00-undo-include-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let main = dir.join("hyprland.conf");
+        std::fs::write(&main, "source = monitors.conf\nmonitor=,preferred,auto,1\n").unwrap();
+        undo_include(&main, Some(b"monitor=,preferred,auto,1\n")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&main).unwrap(),
+            "monitor=,preferred,auto,1\n"
+        );
+        // No existía: se quita.
+        undo_include(&main, None).unwrap();
+        let gone = !main.exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(gone);
+    }
+
+    /// Volver atrás tras un `apply` fallido se reintenta una vez, como la reversión normal.
+    #[test]
+    fn volver_atras_se_reintenta_una_vez() {
+        let calls = std::cell::Cell::new(0);
+        let flaky = || {
+            calls.set(calls.get() + 1);
+            if calls.get() == 1 {
+                Err("ocupado".to_string())
+            } else {
+                Ok(())
+            }
+        };
+        assert_eq!(retry_once(flaky, Duration::ZERO), Ok(()));
+        assert_eq!(calls.get(), 2);
+        calls.set(0);
+        let broken = || {
+            calls.set(calls.get() + 1);
+            Err::<(), _>("roto".to_string())
+        };
+        assert_eq!(retry_once(broken, Duration::ZERO), Err("roto".to_string()));
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn si_se_vuelve_atras_la_marca_se_quita_salvo_cambio_pendiente() {
+        assert_eq!(
+            failed_apply_outcome("falla A".into(), Ok(()), false),
+            ("falla A".to_string(), true)
+        );
+        // Otro cambio sigue en prueba: su marca no es nuestra.
+        assert_eq!(
+            failed_apply_outcome("falla A".into(), Ok(()), true),
+            ("falla A".to_string(), false)
+        );
+    }
 }

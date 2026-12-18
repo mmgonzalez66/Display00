@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { checkUpdates, forgetMonitor, getSettings, installUpdate, knownMonitors, openRepo, saveSettings, systemInfo } from "../lib/api";
-import { autoExplanation, isManualKind, kindLabel, relativeTime } from "../lib/updates";
+import { autoExplanation, isManual, kindLabel, relativeTime } from "../lib/updates";
 import pkg from "../../package.json";
 import type { KnownMonitor, SystemInfo, UpdateStatus } from "../lib/types";
 import "./dialogs.css";
@@ -13,9 +13,11 @@ import { useDialog } from "../lib/useDialog";
 import { useSlidingIndicator } from "../lib/useSlidingIndicator";
 import { useTheme } from "../lib/theme";
 import { UI_STYLES, useUiStyle } from "../lib/uiStyle";
+import { onRadioKey } from "../lib/keys";
 import {
   SECTION_STORAGE_KEY,
   SETTINGS_SECTIONS,
+  daemonState,
   normalizeSection,
   stepSection,
   type SettingsSectionId,
@@ -121,7 +123,7 @@ function UpdatesSection({ update, onUpdate, autoUpdate, onAutoUpdate, onInstalle
   const [err, setErr] = useState<string | null>(null);
 
   if (!update) return <div className="mem-empty"><span className="spinner" aria-hidden="true" />Cargando…</div>;
-  const manual = isManualKind(update.kind);
+  const manual = isManual(update);
   const pkgKind = update.kind === "deb" || update.kind === "rpm";
 
   const check = async () => {
@@ -190,7 +192,7 @@ function UpdatesSection({ update, onUpdate, autoUpdate, onAutoUpdate, onInstalle
         <label className={`toggle ${manual ? "disabled" : ""}`}>
           <span className="toggle-text">
             <strong>Actualizar automáticamente</strong>
-            <small>{autoExplanation(update.kind)}</small>
+            <small>{autoExplanation(update.kind, update.automatic)}</small>
           </span>
           <input
             type="checkbox"
@@ -359,6 +361,14 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
                     role="radiogroup"
                     aria-label="Estilo de interfaz"
                     style={{ "--seg-n": UI_STYLES.length, "--seg-i": UI_STYLES.findIndex((s) => s.id === uiStyle) } as React.CSSProperties}
+                    onKeyDown={(e) =>
+                      onRadioKey(
+                        e,
+                        UI_STYLES.findIndex((s) => s.id === uiStyle),
+                        UI_STYLES.map(() => true),
+                        (i) => setUiStyle(UI_STYLES[i].id),
+                      )
+                    }
                   >
                     {UI_STYLES.map((s) => (
                       <button
@@ -366,6 +376,7 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
                         type="button"
                         role="radio"
                         aria-checked={uiStyle === s.id}
+                        tabIndex={uiStyle === s.id ? 0 : -1}
                         className={uiStyle === s.id ? "active" : ""}
                         title={s.description}
                         onClick={() => setUiStyle(s.id)}
@@ -462,11 +473,14 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
                     <dd>
                       {sys.serviceManager === "systemd"
                         ? "systemd"
-                        : sys.include.included
+                        : sys.include.included && sys.hyprlandAutostart === false
+                          ? "Sin systemd: no se pudo añadir el arranque al archivo de monitores (¿es de solo lectura?), así que no arrancará solo con Hyprland"
+                          : sys.include.included
                           ? "Sin systemd: arranca con Hyprland (desde el archivo de monitores)"
                           : "Sin systemd: activa el include del archivo de monitores para que arranque solo con Hyprland"}
                       {" · "}
                       {sys.serviceManaged ? "gestionado por el paquete del sistema" : "no gestionado por el paquete"}
+                      {sys.daemonRunning !== undefined && ` · ${daemonState(sys.daemonRunning, sys.daemonError)}`}
                     </dd>
                   </>
                 )}

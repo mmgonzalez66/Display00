@@ -68,7 +68,7 @@ Causas habituales:
 ## No aparece el bloqueo de pantalla al cerrar la tapa
 
 - Comprueba que **Bloquear la sesión** está activado en la tarjeta de la tapa.
-- El comando por defecto es `loginctl lock-session`, que solo funciona si algo escucha la señal de bloqueo (típicamente `hypridle` con `lock_cmd = pidof hyprlock || hyprlock`). Si no lo tienes, escribe `hyprlock` en **Comando de bloqueo**. Si el comando falla y `hyprlock` está instalado, Display00 lo usa como alternativa.
+- El comando por defecto es `loginctl lock-session`, que solo funciona si algo escucha la señal de bloqueo (típicamente `hypridle` con `lock_cmd = pidof hyprlock || hyprlock`). Si `hyprlock` está instalado, Display00 lo usa como alternativa cuando el comando falla o cuando la sesión sigue sin bloquear a los 5 s (lo comprueba con `hyprctl locked`, si tu Hyprland lo tiene). Sin `hyprlock`, escribe tu bloqueador en **Comando de bloqueo**; el registro del servicio avisa si la sesión no llegó a bloquearse (`journalctl --user -u display00d`).
 - El bloqueo solo se lanza si no hay ya un bloqueador en marcha, y cuando las salidas llevan 1,5 s estables.
 - Prueba el comando a mano en una terminal.
 
@@ -107,7 +107,7 @@ Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/
 - Error de FUSE (`dlopen(): error loading libfuse.so.2`): instala FUSE 2 (`libfuse2` en Debian/Ubuntu, `fuse2` en Arch, `fuse` en Fedora), o ejecuta:
 
   ```sh
-  ./Display00_0.6.0_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.6.1_amd64.AppImage --appimage-extract-and-run
   ```
 
 - Comprueba el permiso de ejecución: `chmod +x Display00_*.AppImage`.

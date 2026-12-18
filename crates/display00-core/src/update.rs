@@ -157,6 +157,17 @@ fn instructions_for(kind: InstallKind) -> Option<String> {
     }
 }
 
+/// Instrucciones a mostrar cuando Display00 no puede instalar la actualización.
+fn instructions(kind: InstallKind, automatic: bool) -> Option<String> {
+    instructions_for(kind).or_else(|| {
+        (!automatic).then(|| {
+            "Los binarios publicados son para x86_64 con glibc: actualiza con el gestor de \
+             paquetes de tu distro o compilando desde el código."
+                .into()
+        })
+    })
+}
+
 fn is_automatic(kind: InstallKind) -> bool {
     matches!(
         kind,
@@ -215,7 +226,7 @@ fn build_status(
         latest,
         kind,
         automatic: is_automatic(kind),
-        instructions: instructions_for(kind),
+        instructions: instructions(kind, is_automatic(kind)),
         last_check,
         error,
     }
@@ -1062,16 +1073,30 @@ fn install_appimage(file: &Path, version: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    // El daemon instalado es una copia: que la app nueva la refresque y lo reinicie.
-    if let Ok(mut child) = Command::new(&target)
+    // El daemon instalado es una copia: que la app nueva la refresque y lo reinicie. Si eso
+    // falla, el servicio sigue con la versión anterior hasta que se abra la app: se registra.
+    // Su stderr es el del daemon (el registro): una tubería leída por este daemon se
+    // rompería al reiniciarlo, a mitad de la tarea del hijo.
+    let warn = |e: &str| {
+        crate::clamshell::log(&format!(
+            "AppImage actualizado, pero no se pudo actualizar el servicio: {e}"
+        ));
+    };
+    match Command::new(&target)
         .arg("--install-daemon")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
         .spawn()
     {
-        // Recoger al hijo para no dejar un zombi en el daemon.
-        std::thread::spawn(move || child.wait());
+        // Se espera en otro hilo (recoge al hijo: sin zombis), porque reinicia este daemon.
+        Ok(mut child) => {
+            std::thread::spawn(move || match child.wait() {
+                Ok(st) if !st.success() => warn(&format!("--install-daemon terminó con {st}")),
+                Ok(_) => {}
+                Err(e) => warn(&e.to_string()),
+            });
+        }
+        Err(e) => warn(&e.to_string()),
     }
     Ok(())
 }
@@ -1318,11 +1343,8 @@ impl Drop for InstallLock {
 /// pedir permisos con `pkexec` (solo cuando lo inicia el usuario desde la interfaz).
 pub fn install(status: &UpdateStatus, prompt: bool) -> Result<(), String> {
     let kind = status.kind;
-    if let Some(i) = instructions_for(kind) {
+    if let Some(i) = instructions(kind, is_automatic(kind)) {
         return Err(i);
-    }
-    if !is_automatic(kind) {
-        return Err("Este sistema no admite actualización automática".into());
     }
     check_glibc()?;
     let rel = latest_release()?;
@@ -1379,6 +1401,19 @@ pub fn install(status: &UpdateStatus, prompt: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regresión: sin actualización automática por arquitectura o libc (aarch64, musl), un
+    /// .deb o un pacman no traían instrucciones y la interfaz no explicaba qué hacer.
+    #[test]
+    fn sin_actualizacion_automatica_hay_instrucciones() {
+        assert!(instructions(InstallKind::Deb, false).is_some());
+        assert!(instructions(InstallKind::Pacman, false).is_some());
+        assert_eq!(instructions(InstallKind::Deb, true), None);
+        assert_eq!(
+            instructions(InstallKind::Nix, false),
+            instructions_for(InstallKind::Nix)
+        );
+    }
 
     #[test]
     fn prueba_de_arranque_antes_de_sustituir() {

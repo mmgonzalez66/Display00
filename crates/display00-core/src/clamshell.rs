@@ -150,6 +150,21 @@ fn retry_backoff(failures: u32) -> Duration {
     Duration::from_secs(1 << failures.saturating_sub(1).min(4)).min(RETRY_MAX)
 }
 
+/// Despertar tras un tick y si retiene el aprendizaje del daemon. `planned` es la espera
+/// del modo tapa en curso (fin de gracia, asentamiento) y `failures`, los fallos seguidos
+/// (0 si fue bien). Un fallo programa el reintento espaciado aunque no haya nada previsto
+/// (con un externo activo), y lo previsto anterior se retrasa hasta él.
+fn schedule(planned: Option<Instant>, failures: u32, after: Instant) -> (Option<Instant>, bool) {
+    let wake = if failures == 0 {
+        planned
+    } else {
+        let at = after + retry_backoff(failures);
+        Some(planned.map_or(at, |w| w.max(at)))
+    };
+    // Solo la espera prevista retiene el aprendizaje: un fallo persistente no debe pararlo.
+    (wake, planned.is_some())
+}
+
 pub struct Clamshell {
     hypr: Hyprland,
     state: State,
@@ -167,6 +182,8 @@ pub struct Clamshell {
     wake: Option<Instant>,
     /// Ticks seguidos con error (para espaciar los reintentos).
     failures: u32,
+    /// `wake` es una espera del modo tapa (gracia, asentamiento), no solo un reintento.
+    holding: bool,
 }
 
 impl Clamshell {
@@ -186,6 +203,7 @@ impl Clamshell {
             lock_pending: false,
             wake: None,
             failures: 0,
+            holding: false,
         }
     }
 
@@ -197,6 +215,12 @@ impl Clamshell {
     /// Instante en que hay que volver a llamar a `tick` (fin de gracia o de asentamiento).
     pub fn next_wake(&self) -> Option<Instant> {
         self.wake
+    }
+
+    /// ¿Hay una espera del modo tapa en curso (gracia, asentamiento)? Mientras tanto no
+    /// conviene aprender: las pantallas están cambiando.
+    pub fn in_transition(&self) -> bool {
+        self.holding && self.wake.is_some()
     }
 
     /// Último estado de tapa visto (para detectar cambios con lecturas baratas).
@@ -501,7 +525,7 @@ impl Clamshell {
         }
         // ¿Cuándo hay que volver a mirar sin que llegue ningún evento?
         let after = Instant::now();
-        self.wake = if !external_active && (lid == Lid::Closed || internal_off) {
+        let planned = if !external_active && (lid == Lid::Closed || internal_off) {
             if internal_off {
                 let absent = self
                     .absent_since
@@ -523,12 +547,10 @@ impl Clamshell {
         // descanso mientras dure el fallo: se espacia (1, 2, 4 s, máximo 5 s).
         if result.is_err() {
             self.failures = self.failures.saturating_add(1);
-            self.wake = self
-                .wake
-                .map(|w| w.max(after + retry_backoff(self.failures)));
         } else {
             self.failures = 0;
         }
+        (self.wake, self.holding) = schedule(planned, self.failures, after);
         self.save();
         result
     }
@@ -668,8 +690,9 @@ fn lock_command_line(command: &str, program: &str, has_hyprlock: impl Fn() -> bo
     }
 }
 
-/// Bloquea la sesión según los ajustes. `setsid -f` desacopla el bloqueador para que
-/// el daemon no espere por él ni lo arrastre si se reinicia.
+/// Bloquea la sesión según los ajustes y comprueba que se bloqueó (ver [`confirm_lock`]).
+/// [`spawn_lock`] desacopla el bloqueador para que el daemon no espere por él ni lo
+/// arrastre si se reinicia.
 fn lock_session(hypr: &Hyprland) {
     let settings = Settings::load();
     if !settings.lock_on_lid_close || settings.lock_command.trim().is_empty() {
@@ -681,17 +704,97 @@ fn lock_session(hypr: &Hyprland) {
         .next()
         .and_then(|p| p.rsplit('/').next())
         .unwrap_or("");
-    if process_running("hyprlock") || (!program.is_empty() && process_running(program)) {
+    if hypr.locked() == Some(true)
+        || process_running("hyprlock")
+        || (!program.is_empty() && process_running(program))
+    {
         log("ya hay un bloqueo en marcha: no se lanza otro");
         return;
     }
-    let command = lock_command_line(&settings.lock_command, program, || {
-        crate::service::which("hyprlock").is_some()
-    });
+    let has_hyprlock = program != "hyprlock" && crate::service::which("hyprlock").is_some();
+    let command = lock_command_line(&settings.lock_command, program, || has_hyprlock);
     log(&format!("bloqueando sesión: {command}"));
-    if let Err(e) = spawn_lock(&command, &hypr.session_env()) {
-        log(&format!("error al bloquear: {e}"));
+    match spawn_lock(&command, &hypr.session_env()) {
+        Ok(()) => confirm_lock(hypr.clone(), has_hyprlock),
+        Err(e) => log(&format!("error al bloquear: {e}")),
     }
+}
+
+/// Plazo para que el bloqueo se vea en Hyprland antes de recurrir a `hyprlock`.
+const LOCK_CONFIRM: Duration = Duration::from_secs(5);
+
+/// Espera a que la sesión quede bloqueada: `Some(true)` en cuanto lo está, `Some(false)`
+/// si sigue sin bloquear al acabar `timeout` y `None` si no se puede saber.
+fn wait_locked(
+    mut locked: impl FnMut() -> Option<bool>,
+    timeout: Duration,
+    step: Duration,
+) -> Option<bool> {
+    let end = Instant::now() + timeout;
+    // `None` de entrada: este Hyprland no lo dice. Después, un fallo pasajero del socket:
+    // vale la última respuesta.
+    let mut last = None;
+    loop {
+        match locked() {
+            Some(true) => return Some(true),
+            None if last.is_none() => return None,
+            answer => last = answer.or(last),
+        }
+        if Instant::now() >= end {
+            return last;
+        }
+        sleep(step);
+    }
+}
+
+/// Qué hacer cuando ha pasado el plazo del bloqueo.
+#[derive(Debug, PartialEq)]
+enum LockFollowUp {
+    /// Bloqueada, en camino (`hyprlock` arrancando) o sin forma de saberlo.
+    Nothing,
+    /// Nadie la bloqueó (`loginctl lock-session` sin nadie que lo atienda): `hyprlock`.
+    Hyprlock,
+    /// Sigue sin bloquear y no hay alternativa: se avisa en el registro.
+    Warn,
+}
+
+fn lock_follow_up(
+    locked: Option<bool>,
+    has_hyprlock: bool,
+    hyprlock_running: bool,
+) -> LockFollowUp {
+    match locked {
+        Some(false) if hyprlock_running => LockFollowUp::Nothing,
+        Some(false) if has_hyprlock => LockFollowUp::Hyprlock,
+        Some(false) => LockFollowUp::Warn,
+        _ => LockFollowUp::Nothing,
+    }
+}
+
+/// Comprueba en segundo plano que el bloqueo llegó a la sesión y, si no, recurre a
+/// `hyprlock` (`fallback`) o lo avisa en el registro.
+fn confirm_lock(hypr: Hyprland, fallback: bool) {
+    std::thread::spawn(move || {
+        let locked = wait_locked(|| hypr.locked(), LOCK_CONFIRM, Duration::from_millis(250));
+        match lock_follow_up(locked, fallback, process_running("hyprlock")) {
+            LockFollowUp::Nothing => {}
+            LockFollowUp::Hyprlock => {
+                log(&format!(
+                    "la sesión sigue sin bloquear a los {} s (¿nadie atiende \
+                     `loginctl lock-session`?): se bloquea con hyprlock",
+                    LOCK_CONFIRM.as_secs()
+                ));
+                if let Err(e) = spawn_lock("hyprlock", &hypr.session_env()) {
+                    log(&format!("error al bloquear con hyprlock: {e}"));
+                }
+            }
+            LockFollowUp::Warn => log(&format!(
+                "la sesión sigue sin bloquear a los {} s: revisa «Comando de bloqueo» en \
+                 Display00 (o instala hyprlock)",
+                LOCK_CONFIRM.as_secs()
+            )),
+        }
+    });
 }
 
 /// Lanza la línea de bloqueo con el entorno de la sesión de Hyprland, desligada del
@@ -792,6 +895,78 @@ mod tests {
             disabled_by_us: false,
             dpms_off_by_us: false,
         }
+    }
+
+    /// Regresión: con un externo activo no hay despertar previsto, y `Option::map` sobre
+    /// `None` no programaba el reintento. Una acción fallida (desactivar la interna al cerrar
+    /// la tapa, reactivarla al abrirla) esperaba a la comprobación periódica (5-15 s).
+    #[test]
+    fn un_fallo_sin_despertar_previsto_programa_el_reintento() {
+        let now = Instant::now();
+        assert_eq!(schedule(None, 1, now).0, Some(now + Duration::from_secs(1)));
+        assert_eq!(schedule(None, 3, now).0, Some(now + Duration::from_secs(4)));
+        // Un despertar previsto posterior (fin de la gracia) se respeta.
+        let later = now + Duration::from_secs(10);
+        assert_eq!(schedule(Some(later), 1, now), (Some(later), true));
+        // Uno anterior se retrasa hasta el reintento: no insistir cada 250 ms.
+        let soon = now + Duration::from_millis(250);
+        assert_eq!(
+            schedule(Some(soon), 2, now),
+            (Some(now + Duration::from_secs(2)), true)
+        );
+        // Sin fallo, lo previsto tal cual.
+        assert_eq!(schedule(Some(soon), 0, now), (Some(soon), true));
+        assert_eq!(schedule(None, 0, now), (None, false));
+    }
+
+    /// Regresión: el daemon no aprende mientras hay una espera del modo tapa. Si un simple
+    /// reintento contara como espera, un fallo persistente (un duplicado que Hyprland
+    /// rechaza siempre) dejaría el aprendizaje parado indefinidamente.
+    #[test]
+    fn un_reintento_no_retiene_el_aprendizaje() {
+        let now = Instant::now();
+        assert!(!schedule(None, 1, now).1);
+        assert!(!schedule(None, 4, now).1);
+    }
+
+    #[test]
+    fn la_espera_del_bloqueo_acaba_en_cuanto_se_sabe() {
+        let step = Duration::from_millis(1);
+        let mut answers = [Some(false), Some(false), Some(true)].into_iter();
+        assert_eq!(
+            wait_locked(|| answers.next().unwrap(), Duration::from_secs(5), step),
+            Some(true)
+        );
+        assert_eq!(
+            wait_locked(|| Some(false), Duration::from_millis(20), step),
+            Some(false)
+        );
+        assert_eq!(wait_locked(|| None, Duration::from_secs(5), step), None);
+        // Regresión: un fallo pasajero del socket a mitad de la espera la anulaba (y con
+        // ella la alternativa de hyprlock). Si Hyprland ya respondió, se sigue esperando.
+        let mut answers = [Some(false), None]
+            .into_iter()
+            .chain(std::iter::repeat(Some(false)));
+        assert_eq!(
+            wait_locked(|| answers.next().unwrap(), Duration::from_millis(20), step),
+            Some(false)
+        );
+    }
+
+    /// Regresión: `loginctl lock-session` termina bien aunque nadie atienda la señal Lock
+    /// (sin hypridle), así que la alternativa `|| exec hyprlock` nunca saltaba y la sesión
+    /// quedaba sin bloquear. Ahora se comprueba en Hyprland (`hyprctl locked`).
+    #[test]
+    fn si_la_sesion_sigue_sin_bloquear_se_usa_hyprlock() {
+        use LockFollowUp::*;
+        assert_eq!(lock_follow_up(Some(false), true, false), Hyprlock);
+        assert_eq!(lock_follow_up(Some(false), false, false), Warn);
+        // Ya está arrancando (la alternativa del comando o el propio comando).
+        assert_eq!(lock_follow_up(Some(false), true, true), Nothing);
+        // Bloqueada por quien atiende la señal (hypridle, el shell...): no se toca.
+        assert_eq!(lock_follow_up(Some(true), true, false), Nothing);
+        // Hyprland sin `locked`: como antes, solo la alternativa del comando.
+        assert_eq!(lock_follow_up(None, true, false), Nothing);
     }
 
     #[test]

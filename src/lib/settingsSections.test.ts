@@ -1,7 +1,7 @@
 // Pruebas de las secciones de ajustes: pnpm test:ui
 import { readFileSync } from "node:fs";
 import {
-  SETTINGS_SECTIONS, DEFAULT_SECTION, SECTION_STORAGE_KEY, normalizeSection, stepSection,
+  SETTINGS_SECTIONS, DEFAULT_SECTION, SECTION_STORAGE_KEY, daemonState, normalizeSection, stepSection,
 } from "./settingsSections.ts";
 import type { SettingsSectionId } from "./settingsSections.ts";
 
@@ -55,6 +55,17 @@ const literals = new Set<string>();
 for (const m of app.matchAll(/setSettingsSection\(\s*"([^"]+)"\s*\)/g)) literals.add(m[1]);
 check(literals.size > 0, "App.tsx usa literales de sección");
 for (const l of literals) check(ids.includes(l as SettingsSectionId), `App.tsx sección válida: ${l}`);
+
+// Regresión: si el servicio no arrancaba al abrir la app, el error solo iba a stderr y la
+// autoconfiguración aparecía activada sin hacer nada.
+check(daemonState(true) === "en marcha", "servicio en marcha");
+check(daemonState(false) === "parado", "servicio parado");
+check(
+  daemonState(false, "systemctl falló") === "parado: systemctl falló",
+  "servicio parado con su error",
+);
+check(daemonState(true, "viejo") === "en marcha", "el error ya no cuenta si está en marcha");
+check(daemonState(undefined) === "", "backend que no lo informa");
 
 console.log(fail ? `settingsSections.test: ${fail} FAIL` : "settingsSections.test ok");
 if (fail) process.exit(1);

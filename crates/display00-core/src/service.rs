@@ -46,17 +46,28 @@ pub fn hyprland_autostart() -> Option<PathBuf> {
 }
 
 /// Activa o retira el arranque del daemon desde el fichero de monitores.
-fn set_hyprland_autostart(bin: Option<&Path>) {
+fn set_hyprland_autostart(bin: Option<&Path>) -> Result<(), String> {
     let marker = hyprland_autostart_marker();
     let changed = match bin {
-        Some(b) => write_if_changed(&marker, &b.to_string_lossy()).unwrap_or(false),
-        None => std::fs::remove_file(&marker).is_ok(),
+        Some(b) => write_if_changed(&marker, &b.to_string_lossy())?,
+        None => match std::fs::remove_file(&marker) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(format!("No se pudo quitar {}: {e}", marker.display())),
+        },
     };
     // Con el modo activo se comprueba siempre (alguien pudo editar el fichero a mano).
-    if (changed || bin.is_some())
-        && let Err(e) = crate::config::sync_autostart()
-    {
-        eprintln!("Display00: {e}");
+    if changed || bin.is_some() {
+        crate::config::sync_autostart()?;
+    }
+    Ok(())
+}
+
+/// Retira el arranque desde el fichero de monitores (cambio de modo, desinstalar). Un
+/// fallo no impide lo demás: se registra.
+fn clear_hyprland_autostart() {
+    if let Err(e) = set_hyprland_autostart(None) {
+        crate::clamshell::log(&e);
     }
 }
 
@@ -534,8 +545,13 @@ fn terminate(pid: u32) {
 fn enable_autostart(source: &Path) -> Result<(), String> {
     let (bin, changed) = install_binary(source)?;
     write_if_changed(&autostart_path(), &desktop_file(&bin))?;
-    // Hyprland no lee el autoarranque XDG: el fichero de monitores lo arranca.
-    set_hyprland_autostart(Some(&bin));
+    // Hyprland no lee el autoarranque XDG: el fichero de monitores lo arranca. Si no se
+    // puede, el daemon funciona en esta sesión pero no arrancará en la siguiente. No corta
+    // lo demás (guardar ajustes, restaurar...): se registra y Ajustes lo muestra
+    // (`config::autostart_programmed`).
+    if let Err(e) = set_hyprland_autostart(Some(&bin)) {
+        crate::clamshell::log(&format!("el servicio no arrancará solo con Hyprland: {e}"));
+    }
     if changed && running_pid().is_some() {
         user_daemons().into_iter().for_each(terminate);
         let _ = std::fs::remove_file(pid_file());
@@ -555,11 +571,11 @@ pub fn enable(source_binary: Option<&Path>) -> Result<(), String> {
     };
     match mode() {
         Mode::Managed => {
-            set_hyprland_autostart(None);
+            clear_hyprland_autostart();
             enable_managed()
         }
         Mode::Systemd => {
-            set_hyprland_autostart(None);
+            clear_hyprland_autostart();
             enable_systemd(&need(source_binary)?)
         }
         Mode::Autostart => enable_autostart(&need(source_binary)?),
@@ -582,7 +598,7 @@ pub fn disable() -> Result<(), String> {
         }
         Mode::Autostart => {
             let _ = std::fs::remove_file(autostart_path());
-            set_hyprland_autostart(None);
+            clear_hyprland_autostart();
             user_daemons().into_iter().for_each(terminate);
             let _ = std::fs::remove_file(pid_file());
         }
