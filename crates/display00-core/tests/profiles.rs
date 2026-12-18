@@ -145,8 +145,8 @@ fn physical_ignores_virtual_outputs_and_key_is_sorted() {
     let f = mon("FALLBACK", "fb", 1920, 1080, 60.0, 0, &[]);
     assert!(physical(&[v, f]).is_empty());
     assert_eq!(key(&[]), "");
-    let a = ("B".to_string(), mon("DP-1", "B", 1, 1, 1.0, 0, &[]));
-    let b = ("A".to_string(), mon("DP-2", "A", 1, 1, 1.0, 0, &[]));
+    let a = (MonitorId::from("B"), mon("DP-1", "B", 1, 1, 1.0, 0, &[]));
+    let b = (MonitorId::from("A"), mon("DP-2", "A", 1, 1, 1.0, 0, &[]));
     assert_eq!(key(&[a.clone(), b.clone()]), key(&[b, a]));
 }
 
@@ -283,7 +283,7 @@ fn new_monitor_placed_to_the_right_without_overlap() {
     let mut db = Db::default();
     let a = mon("eDP-1", "Panel", 1920, 1080, 60.0, 0, &[]);
     let prev = plan(&mut db, std::slice::from_ref(&a), None);
-    let prev_ids = vec!["Panel".to_string()];
+    let prev_ids = vec![MonitorId::from("Panel")];
     assert_eq!(prev.desired[0].x, 0);
     let b = mon("DP-1", "Ext", 2560, 1440, 60.0, 0, &["2560x1440@60.00Hz"]);
     let p = plan(&mut db, &[a.clone(), b.clone()], Some(&prev_ids));
@@ -291,7 +291,7 @@ fn new_monitor_placed_to_the_right_without_overlap() {
     assert_eq!(by_name(&p, "DP-1").x, 1920);
     // Tercer monitor: a la derecha de ambos.
     let c = mon("HDMI-A-1", "Third", 1280, 720, 60.0, 0, &[]);
-    let ids = vec!["Panel".to_string(), "Ext".to_string()];
+    let ids = vec![MonitorId::from("Panel"), MonitorId::from("Ext")];
     let mut cur = p.desired.clone();
     cur.push(c);
     let p = plan(&mut db, &cur, Some(&ids));
@@ -304,7 +304,7 @@ fn scale_affects_placement_offset() {
     let mut db = Db::default();
     let mut a = mon("eDP-1", "Panel", 2880, 1800, 60.0, 0, &[]);
     a.scale = 2.0;
-    let ids = vec!["Panel".to_string()];
+    let ids = vec![MonitorId::from("Panel")];
     let b = mon("DP-1", "Ext", 1920, 1080, 60.0, 0, &[]);
     let p = plan(&mut db, &[a, b], Some(&ids));
     assert_eq!(by_name(&p, "DP-1").x, 1440);
@@ -316,7 +316,7 @@ fn rotated_monitor_uses_swapped_size() {
     let mut db = Db::default();
     let mut a = mon("eDP-1", "Panel", 1920, 1080, 60.0, 0, &[]);
     a.transform = 1;
-    let ids = vec!["Panel".to_string()];
+    let ids = vec![MonitorId::from("Panel")];
     let b = mon("DP-1", "Ext", 1920, 1080, 60.0, 0, &[]);
     let p = plan(&mut db, &[a, b], Some(&ids));
     assert_eq!(by_name(&p, "DP-1").x, 1080);
@@ -334,7 +334,7 @@ fn returning_monitor_recovers_last_position_if_free() {
     left.x = -2560;
     db.remember(&[a.clone(), left]);
     db.remember(std::slice::from_ref(&a));
-    let ids = vec!["Panel".to_string()];
+    let ids = vec![MonitorId::from("Panel")];
     let p = plan(&mut db, &[a.clone(), b.clone()], Some(&ids));
     // Hay perfil de la combinación (A+B) guardado, así que se restaura.
     assert!(p.from_profile);
@@ -366,7 +366,7 @@ fn remembered_position_overlapping_falls_back_to_right() {
     db.positions.insert("Ext".into(), Position { x: 100, y: 0 });
     let a = mon("eDP-1", "Panel", 1920, 1080, 60.0, 0, &[]);
     let b = mon("DP-1", "Ext", 2560, 1440, 60.0, 0, &[]);
-    let ids = vec!["Panel".to_string()];
+    let ids = vec![MonitorId::from("Panel")];
     let p = plan(&mut db, &[a, b], Some(&ids));
     assert_eq!(by_name(&p, "DP-1").x, 1920);
 }
@@ -479,7 +479,7 @@ fn db_json_roundtrip() {
     db.positions.insert("A".into(), Position { x: -5, y: 7 });
     let mut prof = std::collections::BTreeMap::new();
     prof.insert(
-        "A".to_string(),
+        MonitorId::from("A"),
         Placement {
             x: 1,
             y: 2,
@@ -540,7 +540,7 @@ fn unplugging_middle_monitor_closes_the_gap() {
     let c = mon("DP-3", "C", 1920, 1080, 60.0, 4480, &["1920x1080@60.00Hz"]);
     let mut db = Db::default();
     db.remember(&[lap.clone(), a.clone(), c.clone()]);
-    let prev: Vec<String> = ["A", "C", "Lap"].map(String::from).to_vec();
+    let prev: Vec<MonitorId> = ["A", "C", "Lap"].map(MonitorId::from).to_vec();
     let p = plan(&mut db, &[lap.clone(), c.clone()], Some(&prev));
     assert_eq!(by_name(&p, "eDP-1").x, 0);
     assert_eq!(by_name(&p, "DP-3").x, 1920);

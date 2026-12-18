@@ -1,0 +1,20 @@
+{
+  "_nota": "Casos que comparten validate_layout (src-tauri/src/lib.rs, la última barrera antes de hyprctl) y layoutProblem (src/lib/layout.ts, la misma regla en la interfaz). Cada pantalla parte de 1920x1080, escala 1, activa y sin espejo. «ok» es el veredicto de los dos; «ui» solo aparece si la interfaz difiere a propósito, con el motivo en «nota».",
+  "casos": [
+    { "caso": "disposición normal", "pantallas": [{ "name": "eDP-1" }, { "name": "DP-1", "x": 1920 }], "ok": true },
+    { "caso": "espejo válido", "pantallas": [{ "name": "eDP-1" }, { "name": "DP-1", "mirror": "eDP-1" }], "ok": true },
+    { "caso": "desactivada sin modo ni escala", "pantallas": [{ "name": "eDP-1" }, { "name": "DP-1", "disabled": true, "width": 0, "height": 0, "scale": 0 }], "ok": true },
+    { "caso": "sin pantallas", "pantallas": [], "ok": false },
+    { "caso": "todas desactivadas", "pantallas": [{ "name": "eDP-1", "disabled": true }, { "name": "DP-1", "disabled": true }], "ok": false },
+    { "caso": "espejo a sí misma", "pantallas": [{ "name": "eDP-1", "mirror": "eDP-1" }], "ok": false },
+    { "caso": "espejo a una desconocida", "pantallas": [{ "name": "eDP-1" }, { "name": "DP-1", "mirror": "HDMI-A-9" }], "ok": false },
+    { "caso": "espejo a una desactivada", "pantallas": [{ "name": "eDP-1", "disabled": true }, { "name": "DP-1" }, { "name": "DP-2", "mirror": "eDP-1" }], "ok": false },
+    { "caso": "espejo en cadena", "pantallas": [{ "name": "A" }, { "name": "B", "mirror": "A" }, { "name": "C", "mirror": "B" }], "ok": false },
+    { "caso": "espejo en círculo", "pantallas": [{ "name": "A", "mirror": "B" }, { "name": "B", "mirror": "A" }], "ok": false },
+    { "caso": "activa sin modo (0x0)", "pantallas": [{ "name": "eDP-1" }, { "name": "DP-1", "width": 0, "height": 0 }], "ok": false },
+    { "caso": "activa con ancho 0", "pantallas": [{ "name": "eDP-1" }, { "name": "DP-1", "width": 0 }], "ok": false },
+    { "caso": "escala 0", "pantallas": [{ "name": "eDP-1" }, { "name": "DP-1", "scale": 0 }], "ok": false },
+    { "caso": "escala negativa", "pantallas": [{ "name": "eDP-1" }, { "name": "DP-1", "scale": -1 }], "ok": false },
+    { "caso": "rotación fuera de rango", "pantallas": [{ "name": "eDP-1" }, { "name": "DP-1", "transform": 8 }], "ok": false, "ui": true, "nota": "La interfaz solo ofrece las 8 rotaciones válidas y no la comprueba; el backend sí." }
+  ]
+}

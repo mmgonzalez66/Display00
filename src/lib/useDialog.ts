@@ -3,8 +3,6 @@ import { useEffect, useRef, useState } from "react";
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
-/** Diálogo accesible: atrapa el foco, cierra con Esc (sin propagar a diálogos inferiores)
- *  y devuelve el foco al elemento anterior al cerrar. */
 /** Pila de diálogos abiertos: solo el de arriba atiende el teclado. */
 const open: symbol[] = [];
 
@@ -26,6 +24,11 @@ export function focusInitial(el: HTMLElement) {
   el.focus();
 }
 
+/** Diálogo accesible: al abrir enfoca lo primero útil (`focusInitial`) si el foco no está ya
+ *  dentro (p. ej. por `autoFocus`), atrapa el foco, cierra
+ *  con Esc solo el de arriba de la pila (sin propagar a los de debajo) y al cerrar devuelve el
+ *  foco al elemento anterior o, si ya no existe, a la pantalla seleccionada. Devuelve la ref
+ *  que hay que poner en el contenedor del diálogo. */
 export function useDialog<T extends HTMLElement>(onClose: () => void) {
   const ref = useRef<T>(null);
   const close = useRef(onClose);

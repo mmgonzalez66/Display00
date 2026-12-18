@@ -59,11 +59,6 @@ impl Settings {
         path().exists()
     }
 
-    /// El daemon siempre está activo (en reposo es casi gratis si no hay nada que hacer).
-    pub fn needs_daemon(&self) -> bool {
-        true
-    }
-
     /// Lee los ajustes. Solo se vuelve a leer y parsear el fichero si ha cambiado
     /// (mtime/tamaño). Si está corrupto o a medio escribir, se conserva el último valor
     /// bueno (así un fichero roto no desactiva funciones por sorpresa).

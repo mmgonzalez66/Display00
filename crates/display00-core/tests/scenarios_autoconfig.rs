@@ -24,7 +24,7 @@ fn fresh(name: &str, desc: &str) -> Monitor {
 fn find<'a>(p: &'a Plan, n: &str) -> &'a Monitor {
     p.desired.iter().find(|m| m.name == n).unwrap()
 }
-fn ids(ms: &[Monitor]) -> Vec<String> {
+fn ids(ms: &[Monitor]) -> Vec<MonitorId> {
     physical(ms).into_iter().map(|(i, _)| i).collect()
 }
 
@@ -146,7 +146,7 @@ fn two_identical_monitors_without_serial_are_told_apart_by_port() {
     let phys = ids(&both);
     assert_eq!(phys.len(), 2);
     assert_ne!(phys[0], phys[1]);
-    assert!(phys[0].contains("DP-1") && phys[1].contains("DP-2"));
+    assert!(phys[0].as_str().contains("DP-1") && phys[1].as_str().contains("DP-2"));
 
     let mut db = Db::default();
     db.remember(&both);

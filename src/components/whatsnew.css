@@ -15,7 +15,7 @@
 .wn-section { display: flex; flex-direction: column; gap: 6px; }
 .wn-label {
   align-self: flex-start; padding: 1px 8px; border-radius: var(--r-full);
-  font-size: var(--fs-xs); font-weight: 650; letter-spacing: .06em; text-transform: uppercase;
+  font-size: var(--fs-sm); font-weight: 650; letter-spacing: .06em; text-transform: uppercase;
 }
 .wn-new { color: var(--accent); background: var(--accent-soft); }
 .wn-improved { color: var(--success); background: var(--success-soft); }

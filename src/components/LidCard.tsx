@@ -1,42 +1,60 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { getSettings, lidStatus, systemInfo, saveSettings, setLidMode } from "../lib/api";
-import type { LidStatus, Settings } from "../lib/types";
+import { getSettings, saveSettings, setLidMode } from "../lib/api";
+import { lidCache, settingsCache, sysInfoCache } from "../lib/backendCache";
+import { pollWhileVisible } from "../lib/ipcCache";
+import type { Settings } from "../lib/types";
 
-/** Tarjeta del modo tapa: solo se muestra en la pantalla interna del portátil. */
-export function LidCard() {
-  const [status, setStatus] = useState<LidStatus | null>(null);
+/** «lid-changed» se escucha una sola vez para toda la app (no en cada montaje de la
+ *  tarjeta) y avisa a las tarjetas montadas. */
+const lidChanged = new Set<() => void>();
+let lidEvents: Promise<unknown> | null = null;
+function onLidChanged(cb: () => void) {
+  lidChanged.add(cb);
+  lidEvents ??= listen("lid-changed", () => lidChanged.forEach((f) => f())).catch((e: unknown) => {
+    console.warn("Display00: no se pudo escuchar lid-changed; la tapa se verá con el sondeo (5 s)", e);
+    lidEvents = null; // sin evento queda el sondeo; el próximo montaje lo reintenta
+  });
+  return () => void lidChanged.delete(cb);
+}
+
+/** Tarjeta del modo tapa: solo se muestra en la pantalla interna del portátil. El estado vive
+ *  en lib/backendCache: el panel se remonta en cada selección y no debe repetir las lecturas
+ *  ni volver a aparecer tarde. */
+export const LidCard = memo(function LidCard() {
+  const sys = useSyncExternalStore(sysInfoCache.subscribe, sysInfoCache.peek);
+  const status = useSyncExternalStore(lidCache.subscribe, lidCache.peek) ?? null;
+  const settings = useSyncExternalStore(settingsCache.subscribe, settingsCache.peek) ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [available, setAvailable] = useState(true);
-  const [ready, setReady] = useState(false);
+  // Sin nada guardado aún, estado y ajustes llegan juntos: si los ajustes llegaran después,
+  // lo del bloqueo aparecería dentro de la tarjeta ya pintada y empujaría lo de debajo.
+  const [ready, setReady] = useState(() => lidCache.peek() !== undefined && settingsCache.peek() !== undefined);
+  const available = sys?.lidAvailable ?? true;
 
   useEffect(() => {
-    systemInfo().then((i) => i && setAvailable(i.lidAvailable));
+    // Que haya tapa no cambia durante la sesión: basta con la primera respuesta.
+    if (sysInfoCache.peek() === undefined)
+      sysInfoCache.get().catch((e: unknown) => console.warn("Display00: no se pudo leer la información del sistema", e));
   }, []);
 
   useEffect(() => {
     if (!available) return;
-    const load = () =>
-      lidStatus()
-        .then((s) => {
-          setStatus(s);
-          setLoadError(null);
-        })
-        .catch((e) => setLoadError(String(e)));
-    // La primera vez, estado y ajustes juntos: si los ajustes llegaran después, lo del bloqueo
-    // aparecería dentro de la tarjeta ya pintada y empujaría lo de debajo.
-    Promise.all([load(), getSettings().then(setSettings).catch((e) => setError(String(e)))]).then(
-      () => setReady(true),
-    );
-    // La tapa llega al instante por evento; el estado del servicio, cada pocos segundos.
-    const un = listen("lid-changed", load);
-    const t = setInterval(load, 5000);
+    const ok = () => setLoadError(null);
+    const fail = (e: unknown) => setLoadError(String(e));
+    const refresh = () => lidCache.get({ fresh: true }).then(ok, fail);
+    Promise.all([
+      lidCache.get().then(ok, fail),
+      settingsCache.get().catch((e: unknown) => setError(String(e))),
+    ]).then(() => setReady(true));
+    // La tapa llega al instante por evento; el estado del servicio, cada pocos segundos y solo
+    // con la ventana visible (al volver a verse, en el acto).
+    const unEvents = onLidChanged(refresh);
+    const stop = pollWhileVisible(refresh, 5000);
     return () => {
-      clearInterval(t);
-      un.then((f) => f());
+      stop();
+      unEvents();
     };
   }, [available]);
 
@@ -59,7 +77,7 @@ export function LidCard() {
     setBusy(true);
     setError(null);
     try {
-      setStatus(await setLidMode(enabled));
+      lidCache.set(await setLidMode(enabled));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -72,15 +90,15 @@ export function LidCard() {
   const updateSettings = async (patch: Partial<Settings>) => {
     if (!settings) return;
     const prev = settings;
-    setSettings({ ...settings, ...patch });
+    settingsCache.set({ ...settings, ...patch });
     setError(null);
     try {
       // Sobre los ajustes actuales del disco: no pisar p. ej. "actualizar automáticamente",
       // que se cambia en otro sitio mientras esta tarjeta sigue abierta.
-      await saveSettings({ ...(await getSettings()), ...patch });
+      settingsCache.set(await saveSettings({ ...(await getSettings()), ...patch }));
     } catch (e) {
       // No se guardó: la tarjeta vuelve a mostrar lo que hay en disco.
-      setSettings(prev);
+      settingsCache.set(prev);
       setError(String(e));
     }
   };
@@ -155,7 +173,9 @@ export function LidCard() {
         </p>
       )}
 
+      {/* Lo de arriba es la última lectura buena: si las siguientes fallan, que se vea. */}
+      {loadError && <p className="warn">{loadError}</p>}
       {error && <p className="warn">{error}</p>}
     </section>
   );
-}
+});

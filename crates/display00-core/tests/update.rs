@@ -11,6 +11,81 @@ const OTHER_PUB: &str = "RWTHK7Pvtwsgu2DR5UfYbx9jZ83mZ+IHysiDhZn1rfwKptvokQ15oer
 const SUMS: &[u8] = b"abc  file\n";
 const SIG: &str = "untrusted comment: signature from minisign secret key\nRUSawDaFv7FqR4ejU7yX6TvVrRALHbezuFT9OLfD0/FN+Z+hTI60yKjo1JksGzv6p7hopt9MkcQrOnk120PXJlXFN69NWO8PQgM=\ntrusted comment: timestamp:1796911838\tfile:SUMS\thashed\n3vv95nMwRdvExbfRAC4qN0TucydDheJlgHwvxce/qofvmsF7cmiw0vcQZBklS9zBPIb43KMPr6ZlMAryCumSAg==\n";
 
+// Otra clave de PRUEBA desechable (firma prehash, como `minisign -S`), para unas sumas con
+// sha256 de verdad. Tampoco se conserva la secreta.
+const CHAIN_PUB: &str = "RWQnmHOQ5zWBXIZE+e9HXy87zmXdwXRaGjoodQITT61+t5Q36yFNNqjc";
+const CHAIN_ASSET: &[u8] = b"paquete de prueba de Display00\n";
+const CHAIN_SHA: &str = "7ff50b918feb32c3b13ef1951e5a9ca8013aee83e1458a9f47beed8754a2b9a9";
+const CHAIN_SUMS: &[u8] = b"7ff50b918feb32c3b13ef1951e5a9ca8013aee83e1458a9f47beed8754a2b9a9  display00_9.9.9_amd64.deb\n195cd543ee00a5768b57abbde2a9de42606c3b78ecada8aa3b0604b9d9e5b9ae  display00-9.9.9-1.x86_64.rpm\n7ff50b918feb32c3b13ef1951e5a9ca8013aee83e1458a9f47beed8754a2b9a9  repetido.deb\n195cd543ee00a5768b57abbde2a9de42606c3b78ecada8aa3b0604b9d9e5b9ae  repetido.deb\n";
+const CHAIN_SIG: &str = "untrusted comment: signature from minisign secret key\nRUQnmHOQ5zWBXJ+BczK1i5VHNrY/7N+KXX1L4xJ+fSqn/GuwiCrc5dyq6C6brrCwuwa456KkgJzy/j25wNMc6OPSYb6++KCYpg8=\ntrusted comment: timestamp:1796911838\tfile:SHA256SUMS\thashed\nSm44sPSV8//MdxW/qllxd1SNt7cgsbnV0x5NSYhdlC7yL83KbvvpNTEja0YxvEKx9zdIgq/lGUBE7mOlxHAoBg==\n";
+
+// ---------- cadena de verificación: firma → SHA256SUMS → sha256 de la descarga ----------
+
+/// Descarga simulada en una carpeta temporal propia.
+fn downloaded(tag: &str, content: &[u8]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("d00-chain-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("descarga");
+    std::fs::write(&f, content).unwrap();
+    f
+}
+
+#[test]
+fn chain_accepts_a_signed_matching_download() {
+    let deb = "display00_9.9.9_amd64.deb";
+    let sha = signed_sha256(CHAIN_SUMS, CHAIN_SIG, CHAIN_PUB, deb).unwrap();
+    assert_eq!(sha, CHAIN_SHA);
+    let f = downloaded("ok", CHAIN_ASSET);
+    assert_eq!(check_sha256(&f, &sha), Ok(()));
+    let _ = std::fs::remove_dir_all(f.parent().unwrap());
+}
+
+#[test]
+fn chain_rejects_a_download_with_another_sha() {
+    let rpm = "display00-9.9.9-1.x86_64.rpm";
+    // La suma del rpm no es la del contenido descargado.
+    let sha = signed_sha256(CHAIN_SUMS, CHAIN_SIG, CHAIN_PUB, rpm).unwrap();
+    let f = downloaded("otro", CHAIN_ASSET);
+    let e = check_sha256(&f, &sha).unwrap_err();
+    assert!(e.contains("no coincide"), "{e}");
+    // Ni un fichero que no existe.
+    assert!(check_sha256(&f.with_file_name("no-existe"), CHAIN_SHA).is_err());
+    let _ = std::fs::remove_dir_all(f.parent().unwrap());
+}
+
+#[test]
+fn chain_rejects_an_asset_missing_from_the_sums() {
+    let e = signed_sha256(
+        CHAIN_SUMS,
+        CHAIN_SIG,
+        CHAIN_PUB,
+        "display00_9.9.9_arm64.deb",
+    )
+    .unwrap_err();
+    assert!(e.contains("no figura en SHA256SUMS"), "{e}");
+}
+
+#[test]
+fn chain_rejects_an_asset_listed_twice() {
+    let e = signed_sha256(CHAIN_SUMS, CHAIN_SIG, CHAIN_PUB, "repetido.deb").unwrap_err();
+    assert!(e.contains("más de una vez"), "{e}");
+}
+
+#[test]
+fn chain_checks_the_signature_before_reading_the_sums() {
+    let deb = "display00_9.9.9_amd64.deb";
+    // Firmadas con otra clave.
+    assert!(signed_sha256(CHAIN_SUMS, CHAIN_SIG, OTHER_PUB, deb).is_err());
+    assert!(signed_sha256(CHAIN_SUMS, CHAIN_SIG, TEST_PUB, deb).is_err());
+    // Firma de otras sumas, vacía o malformada.
+    assert!(signed_sha256(CHAIN_SUMS, SIG, CHAIN_PUB, deb).is_err());
+    assert!(signed_sha256(CHAIN_SUMS, "", CHAIN_PUB, deb).is_err());
+    assert!(signed_sha256(CHAIN_SUMS, "untrusted comment: x\n!!!\n", CHAIN_PUB, deb).is_err());
+    // Unas sumas alteradas (otro sha para el mismo nombre) ya no valen con esa firma.
+    let tampered = String::from_utf8_lossy(CHAIN_SUMS).replacen("7ff5", "0000", 1);
+    assert!(signed_sha256(tampered.as_bytes(), CHAIN_SIG, CHAIN_PUB, deb).is_err());
+}
+
 // ---------- parse_version ----------
 
 #[test]

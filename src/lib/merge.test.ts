@@ -1,5 +1,5 @@
 // Pruebas de la fusión del estado de Hyprland con lo editado: pnpm test:ui
-import { mergeMonitors } from "./merge.ts";
+import { EDITABLE, editable, mergeMonitors, pickEditable } from "./merge.ts";
 import type { Monitor } from "./types.ts";
 const eq = (a: unknown, b: unknown, msg: string) => {
   const ok = JSON.stringify(a) === JSON.stringify(b);
@@ -27,3 +27,23 @@ eq([r[1].x, r[1].focused], [2500, true], "edición sin aplicar: se conserva");
 // Pantalla nueva: aparece.
 r = mergeMonitors(cur, cur, [...cur, mon(3, 3840)]);
 eq(r.length, 3, "pantalla conectada: se añade");
+
+// Lista única de campos editables: cada uno cuenta como cambio y se conserva al fusionar;
+// los demás (foco, modos, id...) vienen siempre de Hyprland.
+const changed: Record<(typeof EDITABLE)[number], unknown> = {
+  width: 2560, height: 1440, refreshRate: 144, x: 77, y: 33, scale: 1.5, transform: 1, disabled: true, vrr: true, mirror: "M1",
+};
+for (const k of EDITABLE) {
+  const e = { ...mon(2, 1920), [k]: changed[k] } as Monitor;
+  eq(editable(e) !== editable(mon(2, 1920)), true, `${k}: cuenta como cambio`);
+  const m = mergeMonitors([mon(1, 0), e], orig, [mon(1, 0), mon(2, 1920)]);
+  eq(m[1][k], changed[k], `${k}: se conserva al fusionar`);
+}
+eq(Object.keys(pickEditable(mon(1, 0))), [...EDITABLE], "pickEditable copia exactamente los editables");
+eq(editable(mon(1, 0, { focused: true, availableModes: [] })), editable(mon(1, 0)), "el foco y los modos no son cambios");
+// Pantalla desconectada: desaparece aunque tuviera cambios sin aplicar.
+r = mergeMonitors(edited, orig, [mon(1, 0)]);
+eq(r.map((m) => m.name), ["M1"], "pantalla desconectada: se quita");
+// El orden lo da Hyprland.
+r = mergeMonitors(cur, cur, [mon(2, 1920), mon(1, 0)]);
+eq(r.map((m) => m.name), ["M2", "M1"], "orden de Hyprland");

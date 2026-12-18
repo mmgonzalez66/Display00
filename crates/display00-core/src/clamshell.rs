@@ -80,10 +80,10 @@ impl SavedOutput {
         if self.mode.trim().is_empty() {
             self.mode = "preferred".into();
         }
-        if !self.scale.is_finite() || self.scale <= 0.0 {
+        if !Monitor::scale_ok(self.scale) {
             self.scale = 1.0;
         }
-        if self.transform > 7 {
+        if !Monitor::transform_ok(self.transform) {
             self.transform = 0;
         }
         self
@@ -117,10 +117,17 @@ impl SavedOutput {
     }
 }
 
+/// Clave de [`State`] que dice si la interna la apagamos nosotros. La lee también el
+/// preludio Lua del fichero de monitores (`LID_PRELUDE` en `config.rs`) para no
+/// reencenderla al recargar Hyprland con la tapa cerrada: no se puede renombrar.
+pub(crate) const LID_OFF_KEY: &str = "disabled_by_us";
+
 /// Estado persistente (sobrevive a reinicios del daemon).
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct State {
+    /// Nombre fijo en el JSON: es [`LID_OFF_KEY`] (lo lee el preludio Lua).
+    #[serde(rename = "disabled_by_us")]
     disabled_by_us: bool,
     dpms_off_by_us: bool,
     /// Pantallas que duplicaban la interna y dejamos de duplicar al cerrar la tapa.
@@ -878,6 +885,18 @@ mod tests {
     use super::*;
     use Action::*;
 
+    /// El preludio Lua de `config.rs` busca esta clave en el fichero de estado para saber
+    /// si la interna debe arrancar apagada al recargar Hyprland con la tapa cerrada.
+    #[test]
+    fn el_estado_usa_la_clave_que_lee_el_preludio_lua() {
+        let st = State {
+            disabled_by_us: true,
+            ..State::default()
+        };
+        let json = serde_json::to_string(&st).unwrap();
+        assert!(json.contains(&format!("\"{LID_OFF_KEY}\":true")), "{json}");
+    }
+
     #[test]
     fn los_reintentos_tras_un_error_se_espacian() {
         let w: Vec<u64> = (1..=7).map(|n| retry_backoff(n).as_secs()).collect();
@@ -999,7 +1018,7 @@ mod tests {
             ("HYPRLAND_INSTANCE_SIGNATURE", "sig".to_string()),
         ];
         spawn_lock(&cmd, &env).unwrap();
-        // `setsid -f` no espera al hijo.
+        // El bloqueador va en segundo plano (`&`): no se espera a que termine.
         let mut got = String::new();
         for _ in 0..100 {
             got = std::fs::read_to_string(&out).unwrap_or_default();

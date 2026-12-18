@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { checkUpdates, forgetMonitor, getSettings, installUpdate, knownMonitors, openRepo, saveSettings, systemInfo } from "../lib/api";
+import { checkUpdates, forgetMonitor, getSettings, installUpdate, openRepo, saveSettings } from "../lib/api";
+import { knownCache, settingsCache, sysInfoCache, useCached } from "../lib/backendCache";
 import { autoExplanation, isManual, kindLabel, relativeTime } from "../lib/updates";
-import pkg from "../../package.json";
-import type { KnownMonitor, SystemInfo, UpdateStatus } from "../lib/types";
+import { version } from "../../package.json";
+import type { KnownMonitor, UpdateStatus } from "../lib/types";
 import "./dialogs.css";
 import { IconMonitor } from "./icons";
 import { ThemeGallery } from "./ThemePicker";
@@ -36,7 +37,8 @@ interface Props {
   /** La nueva versión ya está instalada: App reinicia la aplicación. */
   onInstalled: () => void;
   onToast: (msg: string, kind?: "ok" | "error") => void;
-  changelog: ChangelogEntry[];
+  /** Carga el historial de cambios; solo se llama al pulsar «Novedades». */
+  loadChangelog: () => Promise<ChangelogEntry[]>;
   /** Apartado que se muestra al abrir. */
   initialSection?: SettingsSectionId;
 }
@@ -94,7 +96,7 @@ function MemoryItem({ k, onForget }: { k: KnownMonitor; onForget: () => void }) 
             {c.width}×{c.height}
           </span>
           <span className="mem-chip">{Math.round(c.refresh)} Hz</span>
-          {c.scale !== 1 && <span className="mem-chip">Escala {c.scale}</span>}
+          {c.scale !== 1 && <span className="mem-chip">{`Escala ${Math.round(c.scale * 100)}\u00a0%`}</span>}
           {c.vrr && <span className="mem-chip">VRR</span>}
           {k.position && (
             <span className="mem-chip">
@@ -109,6 +111,7 @@ function MemoryItem({ k, onForget }: { k: KnownMonitor; onForget: () => void }) 
       <button
         className={`mem-forget ${armed ? "armed" : ""}`}
         onClick={click}
+        aria-label={`${armed ? "¿Seguro? Olvidar" : "Olvidar"} ${name}`}
         title="La próxima vez que se conecte se tratará como un monitor nuevo"
       >
         {armed ? "¿Seguro?" : "Olvidar"}
@@ -117,7 +120,7 @@ function MemoryItem({ k, onForget }: { k: KnownMonitor; onForget: () => void }) 
   );
 }
 
-function UpdatesSection({ update, onUpdate, autoUpdate, onAutoUpdate, onInstalled, onToast }: Omit<Props, "onClose" | "autoOn" | "onRequestAuto" | "onRestore" | "changelog" | "initialSection">) {
+function UpdatesSection({ update, onUpdate, autoUpdate, onAutoUpdate, onInstalled, onToast }: Omit<Props, "onClose" | "autoOn" | "onRequestAuto" | "onRestore" | "loadChangelog" | "initialSection">) {
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -162,7 +165,7 @@ function UpdatesSection({ update, onUpdate, autoUpdate, onAutoUpdate, onInstalle
     onAutoUpdate(v);
     try {
       const s = await getSettings();
-      await saveSettings({ ...s, autoUpdate: v });
+      settingsCache.set(await saveSettings({ ...s, autoUpdate: v }));
     } catch (e) {
       onAutoUpdate(!v);
       setErr(String(e));
@@ -228,19 +231,11 @@ function UpdatesSection({ update, onUpdate, autoUpdate, onAutoUpdate, onInstalle
   );
 }
 
-export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, changelog, initialSection, ...upd }: Props) {
+export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, loadChangelog, initialSection, ...upd }: Props) {
   const [theme, setTheme] = useTheme();
   const [uiStyle, setUiStyle] = useUiStyle();
-  const [known, setKnown] = useState<KnownMonitor[]>([]);
-  const [sys, setSys] = useState<SystemInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showChangelog, setShowChangelog] = useState(false);
-
-  const load = () => {
-    systemInfo().then(setSys);
-    knownMonitors().then(setKnown).catch((e) => setError(String(e)));
-  };
-  useEffect(load, []);
+  const [changelog, setChangelog] = useState<ChangelogEntry[] | null>(null);
 
   const ref = useDialog<HTMLDivElement>(onClose);
 
@@ -253,12 +248,24 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
     }
     return normalizeSection(initialSection ?? saved);
   });
+  // Cada apartado pide lo suyo al abrirse (Apariencia, nada): abrir Ajustes no espera al
+  // backend. Lo último conocido se enseña al instante; `undefined` es «cargando», no «vacío».
+  const { value: known, error: knownError, reload: reloadKnown } = useCached(knownCache, section === "pantallas");
+  const { value: sys } = useCached(sysInfoCache, section === "acerca");
+  // Entrada del apartado: escalonada al abrir; al cambiar, un fundido corto; y si el cambio
+  // llega antes de que acabe el anterior, ninguna (reiniciarla dejaba el panel en blanco).
+  const [entry, setEntry] = useState<"" | "switch" | "quick">("");
+  const lastSwitch = useRef(-Infinity);
   const panelRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const navRef = useRef<HTMLDivElement>(null);
   const navInd = useSlidingIndicator<HTMLSpanElement>(navRef, section);
 
   const select = (id: SettingsSectionId, focus = false) => {
+    if (id === section) return;
+    const now = performance.now();
+    setEntry(now - lastSwitch.current < 400 ? "quick" : "switch");
+    lastSwitch.current = now;
     setSection(id);
     try {
       localStorage.setItem(SECTION_STORAGE_KEY, id);
@@ -286,14 +293,15 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
   const forget = async (id: string) => {
     try {
       await forgetMonitor(id);
-      load();
+      // Si falla solo la relectura, el aviso es el de la lista, no «no se pudo olvidar».
+      await reloadKnown();
     } catch (e) {
       setError(String(e));
     }
   };
 
   const active = SETTINGS_SECTIONS.find((s) => s.id === section) ?? SETTINGS_SECTIONS[0];
-  const connected = known.filter((k) => k.connected).length;
+  const connected = known?.filter((k) => k.connected).length ?? 0;
 
   return (
     <div className="dlg-backdrop" onClick={onClose}>
@@ -339,7 +347,7 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
           <div
             ref={panelRef}
             key={section}
-            className="settings-panel"
+            className={`settings-panel ${entry}`}
             id="settings-panel"
             role="tabpanel"
             tabIndex={0}
@@ -425,13 +433,32 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
           <section className="dlg-section">
             <div className="dlg-section-head">
               <h3>Monitores recordados</h3>
-              {known.length > 0 && (
+              {known && known.length > 0 && (
                 <span className="dlg-count">
                   {known.length} en total · {connected} conectado{connected === 1 ? "" : "s"}
                 </span>
               )}
             </div>
-            {known.length === 0 ? (
+            {known === undefined ? (
+              knownError ? (
+                <p className="dlg-error" role="alert">{knownError}</p>
+              ) : (
+                <div className="mem-loading" role="status">
+                  <span className="sr-only">Cargando los monitores recordados…</span>
+                  <ul className="mem-list" aria-hidden="true">
+                    {[0, 1].map((i) => (
+                      <li key={i} className="mem-item mem-skel">
+                        <span className="mem-icon" />
+                        <span className="mem-main">
+                          <i className="skel w40" />
+                          <i className="skel w70" />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )
+            ) : known.length === 0 ? (
               <div className="mem-empty">
                 <IconMonitor />
                 Todavía no hay ninguno. Se irán guardando al conectarlos o al confirmar cambios.
@@ -454,13 +481,28 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
               <>
           <section className="dlg-section">
             <div className="dlg-card">
-              <dl className="about-list">
+              <dl className="about-list" aria-busy={sys === undefined}>
                 <dt>Display00</dt>
                 <dd>
-                  v{pkg.version}
+                  v{version}
                   {" · "}
-                  <button className="ghost" onClick={() => setShowChangelog(true)}>Novedades</button>
+                  <button
+                    className="ghost"
+                    onClick={() =>
+                      loadChangelog().then(setChangelog, (err) => upd.onToast(`No se pudo leer el historial: ${err}`, "error"))
+                    }
+                  >
+                    Novedades
+                  </button>
                 </dd>
+                {/* Mientras llega, las filas ya ocupan su sitio: «Repositorio» no salta al llegar. */}
+                {sys === undefined &&
+                  ["Hyprland", "Configuración", "Archivo de monitores", "Servicio"].map((t) => (
+                    <Fragment key={t}>
+                      <dt>{t}</dt>
+                      <dd><i className="skel" /></dd>
+                    </Fragment>
+                  ))}
                 {sys && (
                   <>
                     <dt>Hyprland</dt>
@@ -471,15 +513,15 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
                     <dd className="mono">{sys.include.file}</dd>
                     <dt>Servicio</dt>
                     <dd>
-                      {sys.serviceManager === "systemd"
-                        ? "systemd"
-                        : sys.include.included && sys.hyprlandAutostart === false
-                          ? "Sin systemd: no se pudo añadir el arranque al archivo de monitores (¿es de solo lectura?), así que no arrancará solo con Hyprland"
-                          : sys.include.included
-                          ? "Sin systemd: arranca con Hyprland (desde el archivo de monitores)"
-                          : "Sin systemd: activa el include del archivo de monitores para que arranque solo con Hyprland"}
-                      {" · "}
-                      {sys.serviceManaged ? "gestionado por el paquete del sistema" : "no gestionado por el paquete"}
+                      {sys.serviceMode === "managed"
+                        ? "systemd · gestionado por el paquete del sistema"
+                        : sys.serviceMode === "systemd"
+                          ? "systemd · no gestionado por el paquete"
+                          : sys.include.included && sys.hyprlandAutostart === false
+                            ? "Sin systemd: no se pudo añadir el arranque al archivo de monitores (¿es de solo lectura?), así que no arrancará solo con Hyprland"
+                            : sys.include.included
+                              ? "Sin systemd: arranca con Hyprland (desde el archivo de monitores)"
+                              : "Sin systemd: activa el include del archivo de monitores para que arranque solo con Hyprland"}
                       {sys.daemonRunning !== undefined && ` · ${daemonState(sys.daemonRunning, sys.daemonError)}`}
                     </dd>
                   </>
@@ -505,7 +547,9 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
               </>
             )}
 
-            {error && <p className="dlg-error">{error}</p>}
+            {(error || (section === "pantallas" && known !== undefined && knownError)) && (
+              <p className="dlg-error" role="alert">{error ?? knownError}</p>
+            )}
           </div>
         </div>
 
@@ -518,7 +562,7 @@ export function SettingsDialog({ onClose, autoOn, onRequestAuto, onRestore, chan
           </button>
         </div>
       </div>
-      {showChangelog && <WhatsNew mode="history" entries={changelog} onClose={() => setShowChangelog(false)} />}
+      {changelog && <WhatsNew mode="history" entries={changelog} onClose={() => setChangelog(null)} />}
     </div>
   );
 }

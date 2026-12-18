@@ -20,7 +20,7 @@ Si Hyprland no está en ejecución, la app muestra **"Hyprland no está en ejecu
 
 - **Lienzo**: muestra los monitores a escala. Arrastra una pantalla para moverla.
 - **Pestañas de monitores** (arriba): una por pantalla; la seleccionada se edita en el panel lateral.
-- **Barra superior**: Organizar, Deshacer, vista previa de la configuración, releer pantallas, atajos de teclado, tema y Ajustes.
+- **Barra superior**: botón **Autoconfiguración** (indica si está activada), Organizar, Deshacer, vista previa de la configuración, volver a leer las pantallas, atajos de teclado, tema y Ajustes. Si hay una versión nueva que no se instala sola, aparece además un aviso que abre Ajustes → Actualizaciones.
 - **Barra inferior**: **Descartar** (Esc) y **Aplicar** (Ctrl+Intro).
 
 ## Colocar pantallas
@@ -38,7 +38,7 @@ Si Hyprland no está en ejecución, la app muestra **"Hyprland no está en ejecu
 | Mayús + flechas | mover en pasos de 100 px |
 | Ctrl + arrastrar | mover sin imán |
 | Ctrl + Intro (o Ctrl + S) | aplicar cambios |
-| Esc | descartar cambios |
+| Esc | descartar cambios (se pueden recuperar con **Deshacer** en el aviso que aparece) |
 | Ctrl + Z | deshacer |
 | Tab | cambiar entre pantallas y controles |
 
@@ -66,11 +66,11 @@ Si una externa duplica la del portátil y cierras la tapa (con el modo tapa acti
 
 Si Hyprland no carga ese archivo, aparece el aviso de include; ver [INSTALL.md](INSTALL.md#hacer-que-hyprland-cargue-el-archivo-de-monitores). La **vista previa** (barra superior) muestra la configuración generada en formato Lua y conf.
 
-Display00 usa Lua (`hyprctl eval`) si existe `~/.config/hypr/hyprland.lua` y Hyprland es 0.55 o superior; en cualquier otro caso usa el formato clásico (`hyprctl keyword`).
+Display00 usa Lua (`hyprctl eval`) si existe `~/.config/hypr/hyprland.lua`, salvo que Hyprland sea anterior a la 0.55; en otro caso usa el formato clásico (`hyprctl keyword`).
 
 ## Autoconfiguración: Display00 toma el control
 
-Activar la autoconfiguración significa que **Display00 gestiona la configuración de tus monitores**. Se activa desde el asistente o en **Ajustes**. Al activarla se muestra una confirmación con la lista de las reglas de monitor anteriores que se van a **desactivar**. Tras aceptar:
+Activar la autoconfiguración significa que **Display00 gestiona la configuración de tus monitores**. Se activa desde el asistente, con el botón **Autoconfiguración** de la barra superior o en **Ajustes → Pantallas**. Al activarla se muestra una confirmación con la lista de las reglas de monitor anteriores que se van a **desactivar**. Tras aceptar:
 
 1. Recuerda los monitores actuales.
 2. Escribe su archivo de monitores: `~/.config/hypr/monitors.lua` (modo Lua) o `~/.config/hypr/monitors.conf` (clásica).
@@ -86,7 +86,7 @@ Se detectan líneas `monitor=`, bloques `monitorv2 {}`, llamadas `hl.monitor({..
 ### Restaurar la configuración anterior
 
 - Al **desactivar** la autoconfiguración eliges entre **Solo desactivar** y **Desactivar y restaurar mi configuración anterior**.
-- También puedes usar **Ajustes → Restaurar configuración anterior**.
+- También puedes usar **Ajustes → Pantallas → Restaurar configuración anterior**.
 
 Restaurar descomenta exactamente las líneas marcadas, tal como estaban, comenta la línea de include de Display00 con `[Display00] include desactivado` y recarga Hyprland.
 
@@ -94,7 +94,7 @@ Restaurar descomenta exactamente las líneas marcadas, tal como estaban, comenta
 
 Cada monitor se identifica por su **EDID** (fabricante, modelo y nº de serie) y recuerda resolución, refresco, escala, rotación, VRR y última posición. Cada **combinación de monitores conectados** (perfil) recuerda su disposición exacta (posiciones y cuáles están activos).
 
-Con la autoconfiguración activa (**Ajustes → Automatización → Configurar los monitores al conectarlos**, activada por defecto), el daemon actúa **solo cuando cambia el conjunto de monitores** (nunca pisa lo que pruebas en la app):
+Con la autoconfiguración activa (**Ajustes → Pantallas → Autoconfiguración**, activada por defecto), el daemon actúa **solo cuando cambia el conjunto de monitores** (nunca pisa lo que pruebas en la app):
 
 1. Si la combinación ya tiene perfil, se restaura tal cual.
 2. Si no, cada monitor conocido recupera su configuración y cada monitor nuevo se pone a su máxima resolución y, dentro de ella, la máxima frecuencia. Los que no estaban vuelven a su última posición X/Y si no se solapa con otro; si no, a la derecha. El resultado se guarda.
@@ -102,11 +102,11 @@ Con la autoconfiguración activa (**Ajustes → Automatización → Configurar l
 
 La primera vez, la memoria se inicializa con la configuración actual y la de `monitors.lua`, sin cambiar nada.
 
-En **Ajustes → Monitores recordados** puedes ver lo guardado de cada monitor y pulsar **Olvidar**: la próxima vez que se conecte se tratará como nuevo.
+En **Ajustes → Pantallas → Monitores recordados** puedes ver lo guardado de cada monitor y pulsar **Olvidar**: la próxima vez que se conecte se tratará como nuevo.
 
 ## Servicio siempre activo
 
-`display00d` se habilita al instalar y funciona aunque la app esté cerrada (ver [INSTALL.md](INSTALL.md#servicio-siempre-activo)). Además de lo descrito arriba, aprende también los cambios de monitores hechos fuera de Display00 (con `hyprctl`, otra herramienta o a mano) una vez que llevan unos segundos estables, y vuelve a aplicar tu configuración tras `hyprctl reload`. Mantiene el archivo de monitores al día para que al iniciar sesión ya salga bien.
+`display00d` se habilita al instalar y funciona aunque la app esté cerrada (ver [INSTALL.md](INSTALL.md#servicio-siempre-activo)). Además de lo descrito arriba, aprende también los cambios de monitores hechos fuera de Display00 (con `hyprctl`, otra herramienta o a mano) una vez que llevan unos segundos estables, y vuelve a aplicar tu configuración tras `hyprctl reload`. Mantiene el archivo de monitores al día para que al iniciar sesión ya salga bien. En AppImage, `install.sh` de usuario y Nix con `autoUpdate`, también busca e instala las actualizaciones ([detalles](INSTALL.md#actualizaciones-automáticas)).
 
 ```sh
 systemctl --user status display00d
@@ -126,8 +126,8 @@ Se activa en la pantalla **interna** (tarjeta "Tapa del portátil" → **Apagar 
 Detalles:
 
 - **Gracia de 3 s**: si el externo se desconecta y reconecta con la tapa cerrada (parpadeo de cable o de la TV), no se enciende la interna.
-- **Bloqueo**: opcional (**Bloquear la sesión**). Se lanza con las pantallas estables (1,5 s sin altas/bajas) y solo si no hay ya un bloqueador en marcha. El comando por defecto es `loginctl lock-session`; si falla y `hyprlock` está instalado, se usa `hyprlock` como alternativa.
-- El daemon escucha los eventos de Hyprland, lee la tapa en ACPI y recalcula todo en cada cambio (y cada 5 s), así que no depende de no perderse eventos.
+- **Bloqueo**: opcional (**Bloquear la sesión**, activado por defecto). Se lanza con las pantallas estables (1,5 s sin altas/bajas) y solo si la sesión no está ya bloqueada ni hay un bloqueador en marcha. El comando por defecto (**Comando de bloqueo**) es `loginctl lock-session`. Si `hyprlock` está instalado, Display00 lo usa como alternativa cuando el comando falla o cuando a los 5 s Hyprland sigue sin bloquear (lo comprueba con `hyprctl locked`); sin `hyprlock`, lo avisa en el registro del servicio. Ver [TROUBLESHOOTING.md](TROUBLESHOOTING.md#no-aparece-el-bloqueo-de-pantalla-al-cerrar-la-tapa).
+- **Detección de la tapa**: el daemon la lee de ACPI (`/proc/acpi/button/lid`, la mayoría de portátiles x86); si no hay ACPI (ARM: Apple Silicon con Asahi, Snapdragon…), del interruptor `SW_LID` del dispositivo de entrada (si tu usuario puede leerlo, p. ej. en el grupo `input`) o, si no, de la propiedad `LidClosed` de logind/elogind. Lee la tapa cada segundo con el modo tapa activo (cada 2 s si no), escucha los eventos de Hyprland y recalcula todo en cada cambio y, por si se pierde alguno, cada 5 s (15 s sin autoconfiguración).
 - Si tu configuración de Hyprland ya tiene binds `switch:on/off:Lid Switch`, desactívalos: la app avisa si los detecta.
 - Al desactivar el modo tapa se restaura la pantalla interna.
 
@@ -137,11 +137,14 @@ Por HDMI, los modos que coinciden con un formato de televisión (1080p a 60/120 
 
 ## Ajustes
 
-- **Apariencia → Estilo de interfaz**: Vision (cristal), Anime (fondos pintados de película de animación en la paleta de cada tema, que también muestran las pantallas) o Clásico. Se combina con cualquier tema.
-- **Apariencia → Tema**: claro, oscuro o "Sistema" (sigue al escritorio). También con el botón de la barra superior.
-- **Automatización**: autoconfiguración (Display00 gestiona tus pantallas) y configuración de los monitores al conectarlos.
-- **Actualizaciones**: versión instalada, **Buscar actualizaciones**, **Instalar ahora** y el interruptor **Actualizar automáticamente** ([cómo funciona](INSTALL.md#actualizaciones-automáticas)). Cuando hay una versión nueva que no se instala sola, aparece un aviso en la barra.
-- **Novedades**: tras actualizar a una versión nueva, Display00 muestra una ventana con lo que cambió. Puedes volver a verla en cualquier momento desde Ajustes → Acerca de / Sistema → **Novedades**.
-- **Restaurar configuración anterior**: devuelve tus reglas de monitor originales (ver [arriba](#restaurar-la-configuración-anterior)).
-- **Monitores recordados**: lo que Display00 sabe de cada monitor.
-- **Acerca de / Sistema**: versión (con acceso a **Novedades**), versión de Hyprland, tipo de configuración (Lua o clásica), archivo de monitores y estado del servicio.
+Cuatro apartados (se recuerda el último abierto):
+
+- **Apariencia**
+  - **Estilo de interfaz**: Vision (cristal, el predeterminado), Anime (fondos pintados de película de animación en la paleta de cada tema, que también muestran las pantallas) o Clásico. Se combina con cualquier tema.
+  - **Tema**: 17 temas en cuatro grupos (Clásicos, Anime, Series y ciencia ficción, y Juegos), o **Sistema**, que usa Grafito o Claro según el modo oscuro o claro del escritorio. También desde el botón de tema de la barra superior.
+- **Pantallas**
+  - **Autoconfiguración**: Display00 gestiona tus pantallas ([detalles](#autoconfiguración-display00-toma-el-control)).
+  - **Restaurar configuración anterior**: devuelve tus reglas de monitor originales (ver [arriba](#restaurar-la-configuración-anterior)).
+  - **Monitores recordados**: lo que Display00 sabe de cada monitor, con **Olvidar**.
+- **Actualizaciones**: versión actual, tipo de instalación, última versión publicada y cuándo se comprobó, el interruptor **Actualizar automáticamente**, **Buscar actualizaciones** e **Instalar ahora** (cuando hay una versión nueva y Display00 puede instalarla; donde no puede, explica cómo actualizar). Ver [cómo funciona](INSTALL.md#actualizaciones-automáticas).
+- **Acerca de**: versión de Display00 con el botón **Novedades** (la ventana que aparece tras cada actualización, con el historial de cambios), versión de Hyprland, tipo de configuración (Lua o clásica), archivo de monitores, estado del **Servicio** (systemd o arranque con Hyprland, si lo gestiona el paquete del sistema y si está en marcha o parado, con el motivo si la app no pudo arrancarlo) y enlace al repositorio.

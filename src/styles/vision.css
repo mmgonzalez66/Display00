@@ -80,9 +80,10 @@
   background: var(--glass) padding-box, var(--edge) border-box;
   box-shadow: var(--shadow-md);
 }
+/* El degradado acaba en --text-2, no en transparente: el «00» final se tiene que leer. */
 [data-ui="vision"] .brand h1 {
-  font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 3px;
-  background: linear-gradient(98deg, var(--text) 70%, transparent 108%);
+  font-size: var(--fs-md); font-weight: 800; text-transform: uppercase; letter-spacing: 3px;
+  background: linear-gradient(98deg, var(--text) 55%, var(--text-2));
   -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
 }
 [data-ui="vision"] .logo { border-radius: 10px; }
@@ -116,7 +117,7 @@
 [data-ui="vision"] .warn { border-radius: 14px; }
 [data-ui="vision"] .error { margin: 0; }
 [data-ui="vision"] .chip {
-  height: 24px; padding: 0 10px; border-radius: 10px; text-transform: capitalize; font-weight: 700;
+  height: 24px; padding: 0 10px; border-radius: 10px; font-weight: 700;
 }
 [data-ui="vision"] .include-banner { margin: 0; border-radius: var(--r-card); }
 [data-ui="vision"] .include-line { border-radius: 12px; }
@@ -151,7 +152,7 @@
 }
 [data-ui="vision"] .monitor.disabled { background: transparent; box-shadow: none; }
 [data-ui="vision"] .monitor.disabled.selected { background: transparent; box-shadow: 0 0 0 4px var(--accent-ring); }
-[data-ui="vision"] .monitor.mirror { background: var(--mirror-bg); }
+[data-ui="vision"] .monitor.mirror { background: var(--mirror-bg), var(--surface-2); } /* opaca: va detrás de su origen (App.css) */
 [data-ui="vision"] .monitor.focused:not(.selected) { --bezel-c: color-mix(in srgb, var(--success) 30%, var(--surface-3)); }
 [data-ui="vision"] .monitor-screen {
   border-radius: 11px;
@@ -183,7 +184,7 @@
   font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
 }
 [data-ui="vision"] .field > span { font-size: var(--fs-xs); font-weight: 600; letter-spacing: .03em; color: var(--muted); }
-[data-ui="vision"] .meta dt { text-transform: uppercase; font-size: 10px; letter-spacing: .06em; font-weight: 600; }
+[data-ui="vision"] .meta dt { text-transform: uppercase; font-size: var(--fs-xs); letter-spacing: .06em; font-weight: 600; }
 [data-ui="vision"] .field.changed select,
 [data-ui="vision"] .field.changed input { border-color: var(--warning-border); }
 [data-ui="vision"] input.invalid { border-color: var(--danger); }
@@ -246,6 +247,5 @@
   [data-ui="vision"] .action-bar { transform: translateX(-50%); max-width: calc(100vw - 24px); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-ui="vision"] *, [data-ui="vision"] *::before, [data-ui="vision"] *::after { animation: none !important; transition: none !important; }
-}
+/* Movimiento reducido: lo resuelve App.css para todos los estilos (con sus excepciones: el
+   indicador de carga y los fundidos de diálogos y avisos). Una regla propia aquí las anulaba. */

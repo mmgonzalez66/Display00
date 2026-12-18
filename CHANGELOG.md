@@ -3,6 +3,33 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.6.2] - 2026-12-18
+
+### Mejoras
+
+- **Duplicar una pantalla se entiende de un vistazo.** En el lienzo, la pantalla que duplica a otra aparece detrás de ella, un poco desplazada y con «· duplica» en su franja.
+- **Pestañas más claras.** Los nombres largos se recortan con puntos suspensivos y muestran el nombre completo al pasar el ratón, un degradado indica que hay más pestañas a los lados, la pestaña elegida o enfocada siempre queda a la vista y dos monitores con el mismo nombre se distinguen.
+- **Esc descarta los cambios, pero se pueden recuperar** con «Deshacer» en el aviso que aparece (o con Ctrl+Z).
+- **Los errores no desaparecen solos.** Se quedan hasta que los cierras con ✕, y aplicar bien otro cambio ya no borra un error que no tenga que ver.
+- **Arranque más ligero y Ajustes al instante.** Los diálogos se cargan al usarlos (el código de arranque baja de 347 a 296 kB) y la app pregunta menos al sistema: guarda unos segundos lo que ya sabe. La tarjeta de la tapa deja de consultar su estado con la ventana oculta.
+- **Zoom con Ctrl + / Ctrl −** para agrandar toda la interfaz.
+- **Ajustes → Acerca de dice cómo arranca el servicio**: con systemd gestionado por el paquete del sistema, con systemd sin gestionar o junto a Hyprland.
+- **Más accesible.** El aviso de confirmación anuncia la cuenta atrás a los 10 y a los 5 segundos, los botones de solo icono muestran su nombre también con el foco del teclado, el foco se ve en la pestaña y el botón activos del estilo "Anime", ningún texto baja de 12 px y los errores de las coordenadas se leen con el lector de pantalla.
+- **Una pantalla recién conectada muestra «Detectando modo…»** mientras Hyprland aún no le ha dado resolución, en lugar de 0 × 0.
+
+### Correcciones
+
+- **Si un diálogo falla al abrirse, se cierra y avisa**, en lugar de dejar la ventana en blanco; y si falla la app entera, una pantalla de error explica que tus pantallas no han cambiado.
+- **Display00 ya no envía a Hyprland una disposición imposible**: rechaza tamaño 0, una rotación que no existe o una frecuencia no válida antes de escribir nada.
+- **Si falla volver a la configuración anterior, el error queda a la vista** con un aviso para que revises tus pantallas.
+- **Si Hyprland se reinicia mientras aplicas, su aviso ya no se queda fijo** cuando vuelve.
+- **Arrastrar en el lienzo es más fiable**: volver a coger una pantalla que aún se movía parte de donde se ve, y conectar o desconectar un monitor durante el arrastre ya no la mueve.
+- **Una actualización con el archivo dañado dice cuál** y qué sumas de comprobación no coinciden.
+
+### Seguridad
+
+- **La ventana solo puede usar las órdenes que necesita** (permisos por orden en lugar de todos) y la política de contenido bloquea objetos incrustados, cambios de `<base>` y envíos de formularios.
+
 ## [0.6.1] - 2026-12-18
 
 ### Mejoras

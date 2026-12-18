@@ -1,5 +1,5 @@
 /** Estilo de interfaz: "vision" (tarjetas de cristal flotantes), "anime" (fondos pintados en la paleta de cada tema, que también muestran las pantallas) o "clasico" (diseño original). */
-import { useEffect, useRef, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { fadeThemeChange } from "./motion.ts";
 
 export type UiStyle = "vision" | "anime" | "clasico";
@@ -13,7 +13,6 @@ export const UI_STYLES: readonly UiStyleDef[] = [
 
 export const DEFAULT_UI_STYLE: UiStyle = "vision";
 export const UI_STYLE_KEY = "display00.uiStyle";
-const EVENT = "display00-uistyle";
 
 export function normalizeUiStyle(v: unknown): UiStyle {
   if (typeof v !== "string") return DEFAULT_UI_STYLE;
@@ -35,34 +34,30 @@ export function applyUiStyle(s: UiStyle): void {
   document.documentElement.dataset.ui = s;
 }
 
+/* Estilo elegido, compartido por todos los useUiStyle: se lee una vez de
+   localStorage y abrir Ajustes no vuelve a aplicarlo. El primer pase lo pinta main.tsx. */
+let current: UiStyle | undefined;
+const subs = new Set<() => void>();
+const snapshot = () => (current ??= storedUiStyle());
+const subscribe = (cb: () => void) => {
+  subs.add(cb);
+  return () => void subs.delete(cb);
+};
+
+/** Cambia el estilo (con fundido), lo guarda si hay almacenamiento y avisa a todos. */
+export function setUiStyle(s: UiStyle): void {
+  if (s === snapshot()) return;
+  current = s;
+  try {
+    localStorage.setItem(UI_STYLE_KEY, s);
+  } catch {
+    /* sin almacenamiento: solo en memoria */
+  }
+  if (document.documentElement.dataset.ui === s) applyUiStyle(s);
+  else fadeThemeChange(() => applyUiStyle(s));
+  subs.forEach((cb) => cb());
+}
+
 export function useUiStyle(): [UiStyle, (s: UiStyle) => void] {
-  const [style, setStyle] = useState<UiStyle>(storedUiStyle);
-  const booted = useRef(false);
-
-  useEffect(() => {
-    // El primer pase lo pinta main.tsx; solo los cambios del usuario se funden.
-    if (!booted.current || document.documentElement.dataset.ui === style) applyUiStyle(style);
-    else fadeThemeChange(() => applyUiStyle(style));
-    booted.current = true;
-  }, [style]);
-
-  // Sincroniza entre instancias del hook. El valor viaja en el evento (no se relee de
-  // localStorage): sin almacenamiento, releerlo devolvería el valor por defecto y desharía el cambio.
-  useEffect(() => {
-    const sync = (e: Event) => setStyle(normalizeUiStyle((e as CustomEvent<unknown>).detail));
-    window.addEventListener(EVENT, sync);
-    return () => window.removeEventListener(EVENT, sync);
-  }, []);
-
-  const set = (s: UiStyle) => {
-    try {
-      localStorage.setItem(UI_STYLE_KEY, s);
-    } catch {
-      /* sin almacenamiento: solo en memoria */
-    }
-    setStyle(s);
-    window.dispatchEvent(new CustomEvent(EVENT, { detail: s }));
-  };
-
-  return [style, set];
+  return [useSyncExternalStore(subscribe, snapshot), setUiStyle];
 }

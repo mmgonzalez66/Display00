@@ -2,9 +2,35 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
-    "core:default"
-    
+    "core:default",
+    "core:webview:allow-set-webview-zoom",
+    "allow-get-monitors",
+    "allow-preview-config",
+    "allow-lid-status",
+    "allow-set-lid-mode",
+    "allow-get-settings",
+    "allow-save-settings",
+    "allow-apply-monitors",
+    "allow-confirm-apply",
+    "allow-revert-apply",
+    "allow-set-auto-configure",
+    "allow-known-monitors",
+    "allow-forget-monitor",
+    "allow-system-info",
+    "allow-add-include",
+    "allow-scan-conflicts",
+    "allow-takeover",
+    "allow-restore-previous-config",
+    "allow-auto-plan",
+    "allow-complete-onboarding",
+    "allow-update-status",
+    "allow-check-updates",
+    "allow-install-update",
+    "allow-relaunch-app",
+    "allow-open-repo"
   ]
 }

@@ -4,7 +4,7 @@
 # sha256sums y lo publica en AUR en cada release; también genera con él el
 # display00-bin-*.pkg.tar.zst de la release, que el temporizador instala con `pacman -U`.
 pkgname=display00-bin
-pkgver=0.6.1
+pkgver=0.6.2
 pkgrel=1
 pkgdesc='Display settings manager for Hyprland (GUI + monitor/lid daemon), prebuilt binaries'
 arch=('x86_64')

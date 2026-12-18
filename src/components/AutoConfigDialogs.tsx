@@ -16,7 +16,11 @@ export function ConflictList({ conflicts }: { conflicts: Conflict[] }) {
       {groups.map((g) => (
         <details key={g.file} className="cf-group" open={!long}>
           <summary>
-            <span className="cf-file" title={g.file}>{g.file}</span>
+            {/* rtl solo para que el corte quede al principio; la ruta se lee de izquierda a derecha
+                (sin <bdi>, la «/» inicial se pintaba al final). */}
+            <span className="cf-file" title={g.file}>
+              <bdi dir="ltr">{g.file}</bdi>
+            </span>
             <span className="dlg-count">
               {g.items.length} {g.items.length === 1 ? "regla" : "reglas"}
             </span>
@@ -71,8 +75,7 @@ export function EnableAutoDialog({ onConfirm, onClose }: EnableProps) {
     <div className="dlg-backdrop stack top" onClick={() => !busy && onClose()}>
       <div
         ref={ref}
-        className="dlg"
-        style={{ width: "min(600px, 94vw)" }}
+        className="dlg dlg-lg"
         role="dialog"
         aria-modal="true"
         aria-labelledby="auto-title"
@@ -147,8 +150,7 @@ export function DisableAutoDialog({ onDisable, onRestore, onClose }: DisableProp
     <div className="dlg-backdrop stack" onClick={() => !busy && onClose()}>
       <div
         ref={ref}
-        className="dlg"
-        style={{ width: "min(520px, 94vw)" }}
+        className="dlg dlg-md"
         role="dialog"
         aria-modal="true"
         aria-labelledby="off-title"
@@ -207,15 +209,14 @@ export function RestoreDialog({ onConfirm, onClose }: RestoreProps) {
     <div className="dlg-backdrop stack" onClick={() => !busy && onClose()}>
       <div
         ref={ref}
-        className="dlg"
-        style={{ width: "min(480px, 94vw)" }}
+        className="dlg dlg-sm"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="rst-title"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="dlg-body">
-          <h2 id="rst-title" style={{ fontSize: "var(--fs-lg)", fontWeight: 650 }}>
+          <h2 id="rst-title" className="dlg-title">
             Restaurar configuración anterior
           </h2>
           <p className="dlg-note">

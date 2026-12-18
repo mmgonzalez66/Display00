@@ -53,9 +53,20 @@ export function ConfirmDialog({ seconds, onKeep, onRevert }: Props) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Para el lector de pantalla: el plazo se lee con la descripción al abrir y se recuerda a
+  // los 10 y a los 5 s (no cada segundo: el texto de la región solo cambia dos veces).
+  const mark = left <= 5 ? 5 : left <= 10 ? 10 : null;
+
   return (
-    <div className="dlg-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="cfm-title">
-      <div className="dlg cfm" ref={ref}>
+    <div className="dlg-backdrop">
+      <div
+        className="dlg cfm"
+        ref={ref}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="cfm-title"
+        aria-describedby="cfm-desc"
+      >
         <div className="cfm-body">
           <div
             className={`cfm-ring ${left <= 5 ? "urgent" : ""} ${smoothRing ? "smooth" : ""}`}
@@ -66,12 +77,15 @@ export function ConfirmDialog({ seconds, onKeep, onRevert }: Props) {
           </div>
           <div>
             <h2 id="cfm-title">¿Mantener esta configuración?</h2>
-            <p>
+            <p id="cfm-desc">
               Si no confirmas, se volverá a la configuración anterior en{" "}
               <strong>{left} s</strong>. Si te has quedado sin imagen, no hagas nada.
             </p>
           </div>
         </div>
+        <p className="sr-only" role="status">
+          {mark && `Quedan ${mark} segundos para volver a la configuración anterior.`}
+        </p>
         <div className="dlg-foot">
           <span className="dlg-hint">
             <kbd>Intro</kbd> mantener · <kbd>Esc</kbd> revertir

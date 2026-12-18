@@ -3,18 +3,18 @@
 //! Hyprland reiniciados con estado obsoleto, perfiles hostiles... En todos se vigila que no
 //! haya ningún instante sin pantalla visible (`Session::black_screen`).
 //!
-//! La tapa se lee de ACPI real (`/proc/acpi/button/lid`, no inyectable): las expectativas
-//! se calculan con el estado real y, en equipos sin tapa, los escenarios de tapa se omiten.
-//! Los ajustes del entorno aislado desactivan el bloqueo de sesión.
+//! La tapa es simulada (`Session::set_lid`, abierta salvo que el test diga otra cosa): los
+//! escenarios de tapa se repiten con ella abierta y cerrada, en cualquier equipo. Los
+//! ajustes del entorno aislado desactivan el bloqueo de sesión.
 mod common;
 mod fakehypr;
 use common::mon;
 use display00_core::Monitor;
 use display00_core::clamshell::Clamshell;
 use display00_core::lid::{self, Lid};
-use display00_core::profiles::{AutoConfig, Db, Placement};
+use display00_core::profiles::{AutoConfig, Db, MonitorId, Placement};
 use fakehypr::{Session, hypr, session, write};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const MODES: &[&str] = &["1920x1080@60.00Hz", "2560x1440@144.00Hz"];
 
@@ -49,9 +49,13 @@ fn write_state(disabled_by_us: bool, dpms_off_by_us: bool) {
     );
 }
 
+/// La tapa que ve el daemon (la simulada, ver `Session::set_lid`).
 fn lid_now() -> Option<Lid> {
     lid::state()
 }
+
+/// Estados de la tapa con los que se repite cada escenario de tapa.
+const LIDS: [Lid; 2] = [Lid::Open, Lid::Closed];
 
 struct Daemon {
     auto: AutoConfig,
@@ -112,8 +116,14 @@ fn known_db(monitors: &[Monitor]) -> Db {
 
 #[test]
 fn unplugging_external_with_lid_closed_reenables_internal() {
-    let Some(lid) = lid_now() else { return };
+    for lid in LIDS {
+        unplugging_external_reenables_internal(lid);
+    }
+}
+
+fn unplugging_external_reenables_internal(lid: Lid) {
     let mut s = session();
+    s.set_lid(Some(lid));
     let both = vec![laptop(), dell()];
     let mut db = known_db(&both);
     db.remember(&[laptop()]);
@@ -152,69 +162,75 @@ fn unplugging_external_with_lid_closed_reenables_internal() {
 
 #[test]
 fn daemon_restarted_with_stale_disabled_by_us_and_no_external_reenables_internal() {
-    if lid_now().is_none() {
-        return;
+    for lid in LIDS {
+        let mut s = session();
+        s.set_lid(Some(lid));
+        let mut lap = laptop();
+        lap.disabled = true;
+        s.set(&[lap]);
+        // Estado persistido de un daemon anterior: la apagó él y ya no hay externo.
+        write_state(true, false);
+        known_db(&[laptop()]).save().unwrap();
+        let mut d = Daemon::start();
+        let ok = d.run_until(&mut s, WAIT, internal_on);
+        assert!(
+            ok,
+            "tapa {lid:?}: la interna sigue apagada: {:?}",
+            s.history
+        );
     }
-    let mut s = session();
-    let mut lap = laptop();
-    lap.disabled = true;
-    s.set(&[lap]);
-    // Estado persistido de un daemon anterior: la apagó él y ya no hay externo.
-    write_state(true, false);
-    known_db(&[laptop()]).save().unwrap();
-    let mut d = Daemon::start();
-    let ok = d.run_until(&mut s, WAIT, internal_on);
-    assert!(ok, "la interna sigue apagada: {:?}", s.history);
 }
 
 #[test]
 fn daemon_restarted_with_corrupt_state_and_no_output_still_recovers() {
-    if lid_now().is_none() {
-        return;
+    for lid in LIDS {
+        let mut s = session();
+        s.set_lid(Some(lid));
+        let mut lap = laptop();
+        lap.disabled = true;
+        s.set(&[lap]);
+        write(&state_file(), "{ esto no es json");
+        known_db(&[laptop()]).save().unwrap();
+        let mut d = Daemon::start();
+        let ok = d.run_until(&mut s, WAIT, internal_on);
+        assert!(
+            ok,
+            "tapa {lid:?}: interna apagada y sin externo, estado corrupto: {:?}",
+            s.history
+        );
     }
-    let mut s = session();
-    let mut lap = laptop();
-    lap.disabled = true;
-    s.set(&[lap]);
-    write(&state_file(), "{ esto no es json");
-    known_db(&[laptop()]).save().unwrap();
-    let mut d = Daemon::start();
-    let ok = d.run_until(&mut s, WAIT, internal_on);
-    assert!(
-        ok,
-        "interna apagada y sin externo, estado corrupto: {:?}",
-        s.history
-    );
 }
 
 #[test]
 fn hyprland_restarted_with_stale_state_and_external_follows_the_lid() {
-    let Some(lid) = lid_now() else { return };
-    let mut s = session();
-    // Hyprland recién arrancado: interna activa y encendida, externo conectado; el estado
-    // persistido (de la vida anterior) dice que la interna estaba apagada por nosotros.
-    s.set(&[laptop(), dell()]);
-    write_state(true, true);
-    known_db(&[laptop(), dell()]).save().unwrap();
-    let mut d = Daemon::start();
-    d.run_until(&mut s, Duration::from_secs(2), |_| false);
-    assert_eq!(internal_on(&s), lid == Lid::Open, "tapa {lid:?}");
-    assert!(!s.black_screen, "{:?}", s.history);
+    for lid in LIDS {
+        let mut s = session();
+        s.set_lid(Some(lid));
+        // Hyprland recién arrancado: interna activa y encendida, externo conectado; el
+        // estado persistido (de la vida anterior) dice que la interna la apagamos nosotros.
+        s.set(&[laptop(), dell()]);
+        write_state(true, true);
+        known_db(&[laptop(), dell()]).save().unwrap();
+        let mut d = Daemon::start();
+        d.run_until(&mut s, Duration::from_secs(2), |_| false);
+        assert_eq!(internal_on(&s), lid == Lid::Open, "tapa {lid:?}");
+        assert!(!s.black_screen, "{:?}", s.history);
+    }
 }
 
 #[test]
 fn hyprland_restarted_with_stale_state_without_external_keeps_internal_on() {
-    if lid_now().is_none() {
-        return;
+    for lid in LIDS {
+        let mut s = session();
+        s.set_lid(Some(lid));
+        s.set(&[laptop()]);
+        write_state(true, true);
+        known_db(&[laptop()]).save().unwrap();
+        let mut d = Daemon::start();
+        d.run_until(&mut s, Duration::from_secs(2), |_| false);
+        assert!(internal_on(&s), "tapa {lid:?}");
+        assert!(!s.black_screen, "tapa {lid:?}: {:?}", s.history);
     }
-    let mut s = session();
-    s.set(&[laptop()]);
-    write_state(true, true);
-    known_db(&[laptop()]).save().unwrap();
-    let mut d = Daemon::start();
-    d.run_until(&mut s, Duration::from_secs(2), |_| false);
-    assert!(internal_on(&s));
-    assert!(!s.black_screen, "{:?}", s.history);
 }
 
 #[test]
@@ -246,53 +262,143 @@ fn release_when_nothing_was_done_by_us_leaves_user_choice_alone() {
 
 #[test]
 fn user_disabled_internal_then_last_external_unplugged_never_stays_black() {
-    if lid_now().is_none() {
-        return;
+    for lid in LIDS {
+        let mut s = session();
+        s.set_lid(Some(lid));
+        // Perfil recordado: con el externo, la interna apagada por el usuario; sola,
+        // encendida.
+        let mut lap_off = laptop();
+        lap_off.disabled = true;
+        let mut db = known_db(&[lap_off.clone(), dell()]);
+        db.remember(&[laptop()]);
+        db.save().unwrap();
+        s.set(&[lap_off, dell()]);
+        write_state(false, false);
+        let mut d = Daemon::start();
+        d.run_until(&mut s, Duration::from_secs(1), |_| false);
+        s.unplug("DP-1");
+        let ok = d.run_until(&mut s, WAIT, internal_on);
+        assert!(
+            ok,
+            "tapa {lid:?}: sin ninguna salida activa y nadie reactiva la interna: {:?}",
+            s.history
+        );
     }
-    let mut s = session();
-    // Perfil recordado: con el externo, la interna apagada por el usuario; sola, encendida.
-    let mut lap_off = laptop();
-    lap_off.disabled = true;
-    let mut db = known_db(&[lap_off.clone(), dell()]);
-    db.remember(&[laptop()]);
-    db.save().unwrap();
-    s.set(&[lap_off, dell()]);
-    write_state(false, false);
-    let mut d = Daemon::start();
-    d.run_until(&mut s, Duration::from_secs(1), |_| false);
-    s.unplug("DP-1");
-    let ok = d.run_until(&mut s, WAIT, internal_on);
-    assert!(
-        ok,
-        "sin ninguna salida activa y nadie reactiva la interna: {:?}",
-        s.history
-    );
 }
 
 #[test]
 fn first_run_with_only_a_disabled_internal_still_recovers() {
-    if lid_now().is_none() {
-        return;
+    for lid in LIDS {
+        // Sin base de datos (primera ejecución) y sin ninguna salida activa.
+        let mut s = session();
+        s.set_lid(Some(lid));
+        let mut lap = laptop();
+        lap.disabled = true;
+        s.set(&[lap]);
+        let mut d = Daemon::start();
+        let ok = d.run_until(&mut s, WAIT, internal_on);
+        assert!(
+            ok,
+            "tapa {lid:?}: primera ejecución con la única salida apagada: {:?}",
+            s.history
+        );
     }
-    // Sin base de datos (primera ejecución) y sin ninguna salida activa.
+}
+
+/// Si Hyprland rechaza la orden del modo tapa (ocupado, recargando), no queda a medias ni
+/// sin imagen: se programa el reintento con espera (no en cada ciclo) y se repite.
+#[test]
+fn a_rejected_lid_command_is_retried_after_a_pause() {
     let mut s = session();
-    let mut lap = laptop();
-    lap.disabled = true;
-    s.set(&[lap]);
+    s.set_lid(Some(Lid::Closed));
+    let both = vec![laptop(), dell()];
+    known_db(&both).save().unwrap();
+    s.set(&both);
+    s.fail("disable", 1);
     let mut d = Daemon::start();
-    let ok = d.run_until(&mut s, WAIT, internal_on);
+    let before = Instant::now();
+    d.cycle(&mut s);
+    assert_eq!(s.failed().len(), 1, "{:?}", s.history);
+    assert!(internal_on(&s), "la orden rechazada no se aplicó");
+    let retry = d.cs.next_wake().expect("reintento programado");
     assert!(
-        ok,
-        "primera ejecución con la única salida apagada: {:?}",
+        retry >= before + Duration::from_millis(900),
+        "el reintento debe esperar: {:?}",
+        retry - before
+    );
+    let off = d.run_until(&mut s, WAIT, |s| !internal_on(s));
+    assert!(off, "no se reintentó: {:?}", s.history);
+    assert!(!s.find("DP-1").disabled);
+    assert!(!s.black_screen, "{:?}", s.history);
+}
+
+/// Mientras la app prueba un cambio (marca de prueba fresca) el daemon ni lo deshace ni lo
+/// aprende. Si la marca caduca sin que nadie la quite (la app murió a mitad de la prueba),
+/// vuelve a lo recordado y tampoco aprende la prueba.
+#[test]
+fn the_daemon_respects_the_apps_trial_and_undoes_an_abandoned_one() {
+    let mut s = session();
+    let both = vec![laptop(), dell()];
+    known_db(&both).save().unwrap();
+    s.set(&both);
+    let h = hypr();
+    let mut auto = AutoConfig::default();
+    let mut run = |s: &mut Session, secs: f64| {
+        let end = Instant::now() + Duration::from_secs_f64(secs);
+        while Instant::now() < end {
+            let _ = auto.tick(&h, false);
+            s.sync();
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    };
+    let dell_x = |s: &Session| s.find("DP-1").x;
+    let remembered_x = || {
+        let db = Db::load().unwrap().unwrap();
+        db.profiles["Dell External + Laptop Panel"]["Dell External"].x
+    };
+    run(&mut s, 4.5); // pasado el margen tras aplicar (4 s): ya aprendería cambios
+    let seen = s.history.len();
+    // La app pone la marca y aplica su prueba: el externo más a la derecha.
+    display00_core::profiles::mark_pending(true).unwrap();
+    s.modify(|v| {
+        v.iter_mut()
+            .filter(|m| m.name == "DP-1")
+            .for_each(|m| m.x = 3000)
+    });
+    run(&mut s, 6.5); // más que el tiempo de aprendizaje (5 s)
+    assert_eq!(
+        s.history[seen..],
+        [] as [String; 0],
+        "el daemon tocó la prueba"
+    );
+    assert_eq!(dell_x(&s), 3000);
+    assert_eq!(remembered_x(), 1920, "aprendió la prueba");
+    // La app muere sin confirmar ni revertir: la marca caduca (90 s).
+    let marker = fakehypr::root().join("run/display00-pending");
+    std::fs::File::options()
+        .write(true)
+        .open(&marker)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(91))
+        .unwrap();
+    run(&mut s, 1.0);
+    assert_eq!(
+        dell_x(&s),
+        1920,
+        "no volvió a lo recordado: {:?}",
         s.history
     );
+    assert!(!marker.exists(), "la marca abandonada debe quitarse");
+    run(&mut s, 0.5);
+    assert_eq!(remembered_x(), 1920);
+    assert!(!s.black_screen);
 }
 
 // ---- perfiles hostiles guardados, aplicados de verdad por AutoConfig::tick ----
 
 fn tick_once_with_profile(
     live: &[Monitor],
-    edit: impl FnOnce(&mut std::collections::BTreeMap<String, Placement>),
+    edit: impl FnOnce(&mut std::collections::BTreeMap<MonitorId, Placement>),
 ) -> Session {
     let mut s = session();
     let mut db = known_db(live);
@@ -426,10 +532,7 @@ fn twins_applied_from_the_ui_are_addressed_by_connector() {
 /// daemon lo daba por "no aceptado" y sustituía el perfil por el estado por defecto.
 #[test]
 fn reconnecting_the_same_monitor_keeps_restoring_its_profile() {
-    if lid_now() == Some(Lid::Closed) {
-        return;
-    }
-    let mut s = session();
+    let mut s = session(); // tapa abierta
     // Perfil del dock: externo a la izquierda y el portátil a su derecha (al desconectar,
     // el portátil vuelve a 0: también hay algo que aplicar en cada desconexión).
     let mut left = dell();
@@ -467,10 +570,7 @@ fn reconnecting_the_same_monitor_keeps_restoring_its_profile() {
 
 #[test]
 fn bandwidth_limited_combination_does_not_lower_the_monitor_memory() {
-    if lid_now() == Some(Lid::Closed) {
-        return;
-    }
-    let mut s = session();
+    let mut s = session(); // tapa abierta
     // El Dell se usó solo (con el portátil) a 2560x1440@144.
     let mut db = known_db(&[laptop(), dell()]);
     db.remember(&[laptop()]);
@@ -518,10 +618,7 @@ fn bandwidth_limited_combination_does_not_lower_the_monitor_memory() {
 
 #[test]
 fn reconnected_monitor_gets_its_workspaces_back() {
-    if lid_now() == Some(Lid::Closed) {
-        return;
-    }
-    let mut s = session();
+    let mut s = session(); // tapa abierta
     let both = vec![laptop(), dell()];
     let mut db = known_db(&both);
     db.remember(&[laptop()]);

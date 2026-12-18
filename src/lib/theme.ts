@@ -1,15 +1,14 @@
 /** Tema de la interfaz: "system" sigue al tema del escritorio (GTK). */
-import { useEffect, useRef, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { fadeThemeChange } from "./motion.ts";
-import { COLOR_TOKENS, DEFAULT_DARK, DEFAULT_LIGHT, getTheme, type ThemeDef } from "./themes.ts";
+import { COLOR_TOKENS, DEFAULT_DARK, DEFAULT_LIGHT, getTheme, isThemeId, type ThemeDef, type ThemeId } from "./themes.ts";
 
-export type ThemeChoice = "system" | string;
-/** Alias de compatibilidad. */
-export type Theme = ThemeChoice;
+export type ThemeChoice = "system" | ThemeId;
 
 const KEY = "display00.theme";
 const MIGRATED_KEY = "display00.themeMigrated";
-const media = () => window.matchMedia("(prefers-color-scheme: dark)");
+let mql: MediaQueryList | undefined;
+const media = () => (mql ??= window.matchMedia("(prefers-color-scheme: dark)"));
 
 export function storedTheme(): ThemeChoice {
   let t = localStorage.getItem(KEY);
@@ -23,7 +22,7 @@ export function storedTheme(): ThemeChoice {
   }
   if (t === "dark") return DEFAULT_DARK;
   if (t === "light") return DEFAULT_LIGHT;
-  return t && getTheme(t) ? t : "system";
+  return t && isThemeId(t) ? t : "system";
 }
 
 export function resolveTheme(choice: ThemeChoice, prefersDark: boolean): ThemeDef {
@@ -31,8 +30,7 @@ export function resolveTheme(choice: ThemeChoice, prefersDark: boolean): ThemeDe
   return def ?? (getTheme(prefersDark ? DEFAULT_DARK : DEFAULT_LIGHT) as ThemeDef);
 }
 
-/** Último tema pintado; evita repetir el fundido cuando varias instancias de useTheme
- *  (barra superior y Ajustes) aplican el mismo cambio, o en el doble efecto de StrictMode. */
+/** Último tema pintado: no repetir el fundido si se vuelve a pedir el mismo. */
 let applied: ThemeChoice | undefined;
 
 /** Aplica el tema al documento (también se llama antes del primer render). */
@@ -53,44 +51,34 @@ function paintTheme(choice: ThemeChoice) {
   for (const k of COLOR_TOKENS) root.style.setProperty(`--${k}`, def.tokens[k]);
 }
 
-export function themeLabel(choice: ThemeChoice): string {
-  return choice === "system" ? "Sistema" : (getTheme(choice)?.name ?? "Sistema");
+/* Tema elegido, compartido por todos los useTheme (barra superior y Ajustes): se lee una vez
+   de localStorage, se escucha una sola vez el tema del escritorio y abrir Ajustes no repinta
+   ni vuelve a guardar nada. */
+let current: ThemeChoice | undefined;
+const subs = new Set<() => void>();
+const snapshot = () => (current ??= storedTheme());
+const onSystemChange = () => {
+  if (snapshot() === "system") applyTheme("system");
+};
+
+function subscribe(cb: () => void) {
+  subs.add(cb);
+  if (subs.size === 1) media().addEventListener("change", onSystemChange);
+  return () => {
+    subs.delete(cb);
+    if (subs.size === 0) media().removeEventListener("change", onSystemChange);
+  };
+}
+
+/** Cambia el tema (con fundido), lo guarda y avisa a todos los useTheme. */
+export function setTheme(t: ThemeChoice) {
+  if (t === snapshot()) return;
+  current = t;
+  localStorage.setItem(KEY, t);
+  applyTheme(t, true);
+  subs.forEach((cb) => cb());
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useState<ThemeChoice>(storedTheme);
-  const booted = useRef(false);
-
-  useEffect(() => {
-    // El primer pase ya lo pintó main.tsx (sin transición); solo los cambios del usuario se funden.
-    applyTheme(theme, booted.current);
-    booted.current = true;
-    localStorage.setItem(KEY, theme);
-    if (theme !== "system") return;
-    // Seguir los cambios del tema del escritorio en vivo.
-    const mq = media();
-    const onChange = () => applyTheme("system");
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, [theme]);
-
-  // Sincroniza entre componentes (Ajustes y barra superior).
-  useEffect(() => {
-    const onStorage = () => setTheme(storedTheme());
-    window.addEventListener("display00-theme", onStorage);
-    return () => window.removeEventListener("display00-theme", onStorage);
-  }, []);
-
-  const set = (t: ThemeChoice) => {
-    localStorage.setItem(KEY, t);
-    setTheme(t);
-    window.dispatchEvent(new Event("display00-theme"));
-  };
-
-  return [theme, set] as const;
+  return [useSyncExternalStore(subscribe, snapshot), setTheme] as const;
 }
-
-/** Compatibilidad: etiqueta por id de tema (incluye "system"). */
-export const THEME_LABEL: Record<string, string> = new Proxy({} as Record<string, string>, {
-  get: (_t, k) => themeLabel(String(k)),
-});

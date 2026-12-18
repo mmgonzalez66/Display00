@@ -4,8 +4,11 @@
 //! - **Gestionado**: una unidad de systemd aportada por un paquete o por NixOS. No se
 //!   escribe nada; solo `enable --now` / `disable --now`.
 //! - **systemd propio**: se copia el binario y se escribe una unidad de usuario.
-//! - **Sin systemd** (Void, Artix, Gentoo-OpenRC...): autoarranque XDG
-//!   (`~/.config/autostart`) y arranque inmediato desacoplado, con fichero de pid.
+//! - **Sin systemd** (Void, Artix, Gentoo-OpenRC...): arranque inmediato desacoplado, con
+//!   fichero de pid, y un bloque en el fichero de monitores para que Hyprland lo arranque
+//!   al iniciarse (`exec-once` o `hl.on("hyprland.start")`, ver
+//!   `config::autostart_block`): Hyprland no lee el autoarranque XDG. Se escribe también
+//!   la entrada XDG (`~/.config/autostart`) para otros entornos.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -88,21 +91,41 @@ fn autostart_path() -> PathBuf {
 /// sin logind), una carpeta propia `0700` en el estado del usuario. Nunca `/tmp`: es
 /// compartido y otro usuario podría plantar ahí un enlace o un socket con ese nombre.
 pub fn runtime_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
+    runtime_dir_from(
+        std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+        std::env::var_os("XDG_STATE_HOME").as_deref(),
+        &home(),
+    )
+}
+
+/// [`runtime_dir`] con las variables dadas: `xdg_runtime` si no está vacía; si no,
+/// [`private_run_dir`], que se crea con `0700`.
+fn runtime_dir_from(
+    xdg_runtime: Option<&std::ffi::OsStr>,
+    xdg_state: Option<&std::ffi::OsStr>,
+    home: &Path,
+) -> PathBuf {
+    if let Some(d) = xdg_runtime.filter(|v| !v.is_empty()) {
         return PathBuf::from(d);
     }
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    let dir = std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".local/state"))
-        .join("display00/run");
+    let dir = private_run_dir(xdg_state, home);
     let _ = std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(&dir);
     let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
     dir
+}
+
+/// Carpeta de ejecución propia, sin `XDG_RUNTIME_DIR`: `<estado>/display00/run`, con el
+/// estado en `xdg_state` o en `home/.local/state`.
+fn private_run_dir(xdg_state: Option<&std::ffi::OsStr>, home: &Path) -> PathBuf {
+    xdg_state
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/state"))
+        .join("display00/run")
 }
 
 /// Fichero con el pid del daemon (`display00d.pid` en `runtime_dir()`).
@@ -170,11 +193,6 @@ pub fn has_systemd() -> bool {
     *V.get_or_init(|| which("systemctl").is_some() && systemctl(&["show-environment"]).is_ok())
 }
 
-/// `"systemd"` o `"none"`.
-pub fn service_manager() -> &'static str {
-    if has_systemd() { "systemd" } else { "none" }
-}
-
 /// Unidad aportada por un paquete o por NixOS/Home Manager (no creada por nosotros).
 pub fn packaged_unit() -> Option<PathBuf> {
     let dirs = [
@@ -203,13 +221,21 @@ pub fn is_managed() -> bool {
     has_systemd() && packaged_unit().is_some()
 }
 
-enum Mode {
+/// Cómo se arranca el daemon en este sistema. La interfaz lo recibe tal cual
+/// (`"managed" | "systemd" | "autostart"`), sin estados imposibles como «sin systemd y
+/// gestionado por un paquete».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Unidad de systemd aportada por un paquete o por NixOS, no por Display00.
     Managed,
+    /// Unidad de systemd instalada por Display00.
     Systemd,
+    /// Sin systemd: arranca con Hyprland desde el archivo de monitores.
     Autostart,
 }
 
-fn mode() -> Mode {
+pub fn mode() -> Mode {
     if !has_systemd() {
         Mode::Autostart
     } else if packaged_unit().is_some() {
@@ -607,11 +633,9 @@ pub fn disable() -> Result<(), String> {
 }
 
 /// Asegura que el daemon está instalado, activado y en marcha (siempre: en reposo apenas
-/// consume). Idempotente: si ya está todo al día no reinicia nada.
-pub fn sync(
-    _settings: &crate::settings::Settings,
-    source_binary: Option<&Path>,
-) -> Result<(), String> {
+/// consume y lee los ajustes en vivo). Idempotente: si ya está todo al día no reinicia
+/// nada.
+pub fn sync(source_binary: Option<&Path>) -> Result<(), String> {
     enable(source_binary)
 }
 
@@ -774,6 +798,8 @@ mod tests {
                     .args(["-c", &script, "_", p])
                     .env("HOME", &home)
                     .env_remove("XDG_CONFIG_HOME")
+                    .env_remove("XDG_DATA_HOME")
+                    .env_remove("XDG_STATE_HOME")
                     .output()
                 {
                     Ok(o) => o,
@@ -821,11 +847,39 @@ mod tests {
         assert_eq!(n, 1, "debe haber exactamente una línea Exec=");
     }
 
+    /// La carpeta de ejecución es la que da la sesión (`XDG_RUNTIME_DIR`, aunque esté bajo
+    /// /tmp: es decisión de quien la define). Sin ella, nunca el /tmp compartido: una
+    /// carpeta `0700` propia en el estado del usuario, aunque falte HOME.
     #[test]
-    fn pid_nunca_en_tmp_compartido() {
-        let p = pid_file();
-        assert_eq!(p.file_name().unwrap(), "display00d.pid");
-        assert!(!p.starts_with(std::env::temp_dir()), "{}", p.display());
+    fn carpeta_de_ejecucion_sin_tmp_compartido() {
+        use std::ffi::OsStr;
+        use std::os::unix::fs::PermissionsExt;
+        let none = Path::new("");
+        let run = Path::new("/run/user/1000");
+        assert_eq!(
+            runtime_dir_from(Some(OsStr::new("/run/user/1000")), None, none),
+            run
+        );
+
+        let base = std::env::temp_dir().join(format!("d00-runtime-{}", std::process::id()));
+        let state = base.join("state");
+        let home = base.join("home");
+        let want = state.join("display00/run");
+        for xdg in [None, Some(OsStr::new(""))] {
+            let d = runtime_dir_from(xdg, Some(state.as_os_str()), &home);
+            assert_eq!(d, want);
+            let mode = std::fs::metadata(&d).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o700, "{}", d.display());
+        }
+        // Sin XDG_STATE_HOME: en el HOME dado.
+        let d = runtime_dir_from(None, Some(OsStr::new("")), &home);
+        assert_eq!(d, home.join(".local/state/display00/run"));
+        let _ = std::fs::remove_dir_all(&base);
+        // Sin HOME (ni estado): una ruta relativa, nunca /tmp (no se crea aquí: quedaría
+        // en la carpeta del test).
+        let rel = private_run_dir(None, none);
+        assert!(!rel.starts_with("/tmp"), "{}", rel.display());
+        assert_eq!(rel, Path::new(".local/state/display00/run"));
     }
 
     #[test]

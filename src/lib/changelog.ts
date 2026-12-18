@@ -77,6 +77,22 @@ export function markSeen(storage: Store, current: string): void {
   }
 }
 
+/** ¿Hay una versión instalada sin ver? Se pregunta antes de cargar CHANGELOG.md, que va en un
+ *  fragmento aparte. Como whatsNewToShow, una instalación nueva queda marcada como vista. */
+export function hasUnseenVersion(storage: Store, current: string): boolean {
+  let stored: string | null = null;
+  try {
+    stored = storage.getItem(LAST_SEEN_KEY);
+  } catch {
+    return false;
+  }
+  if (!stored) {
+    markSeen(storage, current); // instalación nueva: lo cubre el asistente
+    return false;
+  }
+  return compareVersions(stored, current) < 0;
+}
+
 /** Entradas a mostrar al arrancar. El llamador debe llamar a markSeen al cerrar. */
 export function whatsNewToShow(storage: Store, entries: ChangelogEntry[], current: string, _firstRun: boolean): ChangelogEntry[] {
   let stored: string | null = null;

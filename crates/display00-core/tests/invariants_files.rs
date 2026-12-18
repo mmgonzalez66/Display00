@@ -527,6 +527,88 @@ fn save_refuses_a_monitors_file_with_user_config_and_leaves_it_intact() {
     }
 }
 
+/// Copia `suffix` (`.bak`, `.display00-orig`) de `file` en `DISPLAY00_BACKUP_DIR` (la ruta
+/// real del original, con `/` cambiada por `%`, como `config::backup_path`).
+fn backup_of(file: &Path, suffix: &str) -> PathBuf {
+    let real = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let flat = real.to_string_lossy().replace('/', "%");
+    let dir = PathBuf::from(std::env::var_os("DISPLAY00_BACKUP_DIR").expect("isolate_env"));
+    assert!(dir.starts_with(std::env::temp_dir()), "{}", dir.display());
+    dir.join(format!("{flat}{suffix}"))
+}
+
+/// La primera vez que Display00 reescribe un fichero de monitores ajeno (nwg-displays, a
+/// mano) guarda la versión original para siempre (`.display00-orig`) y, en cada guardado,
+/// la anterior (`.bak`).
+#[test]
+fn save_keeps_the_original_and_the_previous_version() {
+    for lua in [true, false] {
+        let _g = cfg_lock();
+        let dir = reset_cfg(lua);
+        let file = dir.join(if lua { "monitors.lua" } else { "monitors.conf" });
+        let foreign = if lua {
+            "hl.monitor({ output = \"DP-1\", mode = \"1920x1080@60\", position = \"0x0\", scale = 1 })\n"
+        } else {
+            "monitor=DP-1,1920x1080@60,0x0,1\n"
+        };
+        fs::write(&file, foreign).unwrap();
+        let (orig, bak) = (
+            backup_of(&file, ".display00-orig"),
+            backup_of(&file, ".bak"),
+        );
+        let _ = fs::remove_file(&orig);
+        let _ = fs::remove_file(&bak);
+
+        config::save(&[mon("DP-1", "Dell", 2560, 1440, 144.0, 0, &[])]).unwrap();
+        let first = fs::read_to_string(&file).unwrap();
+        assert_ne!(first, foreign, "lua={lua}");
+        assert_eq!(fs::read_to_string(&orig).unwrap(), foreign, "lua={lua}");
+        assert_eq!(fs::read_to_string(&bak).unwrap(), foreign, "lua={lua}");
+
+        // Otro guardado: el `.bak` pasa a ser la versión de Display00 y el original se queda.
+        config::save(&[mon("DP-1", "Dell", 1920, 1080, 60.0, 0, &[])]).unwrap();
+        assert_eq!(fs::read_to_string(&bak).unwrap(), first, "lua={lua}");
+        assert_eq!(fs::read_to_string(&orig).unwrap(), foreign, "lua={lua}");
+    }
+}
+
+/// Un fichero que ya generó Display00 no es «el original de antes de Display00».
+#[test]
+fn save_over_a_display00_file_makes_no_original_copy() {
+    for lua in [true, false] {
+        let _g = cfg_lock();
+        let dir = reset_cfg(lua);
+        let file = dir.join(if lua { "monitors.lua" } else { "monitors.conf" });
+        let ours = render_file(&[mon("DP-1", "Dell", 1920, 1080, 60.0, 0, &[])], "", lua);
+        fs::write(&file, &ours).unwrap();
+        let orig = backup_of(&file, ".display00-orig");
+        let _ = fs::remove_file(&orig);
+        config::save(&[mon("DP-1", "Dell", 2560, 1440, 144.0, 0, &[])]).unwrap();
+        assert!(!orig.exists(), "lua={lua}");
+        assert_eq!(fs::read_to_string(backup_of(&file, ".bak")).unwrap(), ours);
+    }
+}
+
+/// Sin copia no se sobrescribe: si no se puede guardar el `.bak`, `save` falla y el
+/// fichero de monitores queda como estaba.
+#[test]
+fn save_without_a_backup_leaves_the_monitors_file_intact() {
+    let _g = cfg_lock();
+    let dir = reset_cfg(false);
+    let file = dir.join("monitors.conf");
+    let foreign = "monitor=DP-1,1920x1080@60,0x0,1\n";
+    fs::write(&file, foreign).unwrap();
+    // Una carpeta donde iría el `.bak`: no se puede escribir encima.
+    let bak = backup_of(&file, ".bak");
+    let _ = fs::remove_file(&bak);
+    fs::create_dir_all(&bak).unwrap();
+    let r = config::save(&[mon("DP-1", "Dell", 2560, 1440, 144.0, 0, &[])]);
+    fs::remove_dir_all(&bak).unwrap();
+    let err = r.unwrap_err();
+    assert!(err.contains("copia de seguridad"), "{err}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), foreign);
+}
+
 #[test]
 fn what_display00_writes_is_never_foreign() {
     let ms = with_one_enabled(vec![

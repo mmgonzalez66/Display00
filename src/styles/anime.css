@@ -13,7 +13,12 @@
   --line-strong: color-mix(in srgb, var(--text) 30%, var(--surface));   /* controles */
   --lift: 0 1px 2px rgba(10, 14, 30, .10), 0 10px 28px -10px rgba(10, 14, 30, .28);
   --title: "M PLUS Rounded 1c", system-ui, sans-serif;
-  --out: cubic-bezier(.16, 1, .3, 1);
+  --out: var(--ease-out); /* la misma curva de theme.css, con nombre corto */
+  /* Duraciones propias de Anime (lo demás usa la escala de theme.css): el cuadro, las escenas
+     largas (deslizamientos del lienzo, avisos y diálogos) y el paneo del fondo. */
+  --t-art: .4s;
+  --t-scene: .5s;
+  --t-pan: .6s;
   --ease-spring: var(--out); /* sin rebotes: pestañas e interruptores frenan como el resto */
   --ink: var(--text);        /* tinta del tema: el bisel de las pantallas */
 }
@@ -77,8 +82,8 @@
     linear-gradient(color-mix(in srgb, var(--bg) 62%, transparent), transparent 20%),
     linear-gradient(color-mix(in srgb, var(--bg) var(--fade), transparent) 0 0),
     var(--art) 30% 100% / cover no-repeat;
-  translate: calc(var(--pan, 0) * 1%); transition: translate .6s var(--out);
-  animation: anime-art .4s var(--out) backwards;
+  translate: calc(var(--pan, 0) * 1%); transition: translate var(--t-pan) var(--out);
+  animation: anime-art var(--t-art) var(--out) backwards;
 }
 [data-ui="anime"][data-theme="pixel"] :is(body, .monitor-screen, .panel-head)::before { image-rendering: pixelated; }
 [data-ui="anime"] .app { position: relative; isolation: isolate; overflow: clip; padding: var(--gap) var(--gap) 0; gap: var(--gap); }
@@ -88,7 +93,7 @@
 [data-ui="anime"] :is(h3, strong) { font-weight: 700; }
 [data-ui="anime"] .content { gap: var(--gap); padding-bottom: var(--gap); }
 [data-ui="anime"] button:not(.icon, .ghost, .tab, .tq-item, .tp-card, .tp-chip, .settings-tab, .dlg-close, .segmented button, .tabs button) {
-  border: 1.5px solid var(--line-strong); font-weight: 700; box-shadow: none; transition: transform .3s var(--out);
+  border: 1.5px solid var(--line-strong); font-weight: 700; box-shadow: none; transition: transform var(--t-slow) var(--out);
 }
 [data-ui="anime"] button.primary:not(:disabled) { border-color: var(--accent); }
 [data-ui="anime"] button:active:not(:disabled, .tab, .settings-tab, .segmented button, .tabs button) { transform: scale(.97); transition-duration: .08s; }
@@ -100,7 +105,7 @@
   width: fit-content; max-width: 92%; margin: 0 auto; padding: 7px 16px; text-wrap: balance; font-weight: 500;
   color: var(--text-2); background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--line); border-radius: var(--r-xl);
 }
-[data-ui="anime"] .canvas-hint { top: 0; animation: anime-top .3s var(--out) .1s backwards; }
+[data-ui="anime"] .canvas-hint { top: 0; animation: anime-top var(--t-slow) var(--out) .1s backwards; }
 [data-ui="anime"]:is([data-theme="pixel"], [data-theme="terminal"], [data-theme="ronin"]) .canvas-hint { max-width: min(92%, 440px); } /* letra más ancha: dos líneas ceñidas */
 
 /* Las pantallas: un monitor de marco fino con su encuadre del cuadro, que abajo se funde con la
@@ -108,18 +113,18 @@
 [data-ui="anime"] .monitor {
   --bezel: 3px; --chin: 3px; --bezel-c: color-mix(in srgb, var(--ink) 82%, #000); --tile-shadow: 0 0 0 0 transparent;
   contain: layout; border-radius: var(--r-md); background: none; box-shadow: var(--lift); color: var(--text);
-  animation: anime-enter .3s var(--out) .08s backwards; animation-composition: add;
+  animation: anime-enter var(--t-slow) var(--out) .08s backwards; animation-composition: add;
 }
 [data-ui="anime"] .monitor + .monitor { animation-delay: .12s; }
 [data-ui="anime"] .monitor + .monitor + .monitor { animation-delay: .16s; }
-[data-ui="anime"] .canvas.animate .monitor:not(.dragging, .following) { transition: transform .5s var(--out); }
+[data-ui="anime"] .canvas.animate .monitor:not(.dragging, .following) { transition: transform var(--t-scene) var(--out); }
 [data-ui="anime"] .canvas.kbd .monitor:is(.selected, .mirror, .following):not(.dragging) { transition: none; } /* flechas: en seco (App.css) */
-[data-ui="anime"] .monitor.selected { z-index: 1; }
+[data-ui="anime"] .monitor.selected { z-index: 2; }
 [data-ui="anime"] .monitor.dragging { z-index: 4; }
 [data-ui="anime"] .monitor-screen {
   isolation: isolate; overflow: hidden; align-items: flex-start; justify-content: flex-end; gap: 1px; --pad-x: 13px; --pad-b: 11px; padding: 0 var(--pad-x) var(--pad-b); text-align: left;
   border: 0; border-radius: calc(var(--r-md) - 3px); outline: 3px solid var(--bezel-c);
-  background: var(--surface-2); box-shadow: none; transition: transform .5s var(--out); /* mientras carga el cuadro */
+  background: var(--surface-2); box-shadow: none; transition: transform var(--t-scene) var(--out); /* mientras carga el cuadro */
 }
 /* El cuadro (16:10) cubre la pantalla con cualquier proporción, también girada, y se acerca
    --zoom veces. El motivo se lleva hacia arriba a la derecha, lejos del texto, hasta donde lo
@@ -134,18 +139,19 @@
     var(--art)
       clamp(var(--bw) - var(--w), .62 * var(--bw) - var(--fx) * var(--w), 0px)
       clamp(var(--bh) - var(--w) / 1.6, .4 * var(--bh) - var(--fy) * var(--w) / 1.6, 0px) / var(--w) auto no-repeat;
-  transition: transform .8s var(--out);
+  transition: transform var(--t) var(--out);
 }
-[data-ui="anime"] .monitor:hover .monitor-screen::before { transform: scale(1.04); }
+/* Al pasar el ratón, un acercamiento leve y corto: se pasa por encima de las tarjetas a cada rato. */
+[data-ui="anime"] .monitor:hover .monitor-screen::before { transform: scale(1.02); }
 /* Anillo de selección: separado del marco para leerse sobre cualquier cuadro. */
 [data-ui="anime"] .monitor.selected:not(.dragging) { box-shadow: 0 0 0 2px var(--accent), var(--lift); }
-[data-ui="anime"] .monitor.selected .monitor-screen::before { animation: anime-scene .4s var(--out); }
+[data-ui="anime"] .monitor.selected .monitor-screen::before { animation: anime-scene var(--t-art) var(--out); }
 [data-ui="anime"] .monitor.dragging .monitor-screen { transform: scale(1.02); }
 [data-ui="anime"] .monitor.selected:focus-visible:not(.dragging) { box-shadow: 0 0 0 2px var(--accent), var(--lift); } /* el contorno de foco (App.css) va aparte */
 [data-ui="anime"] .monitor :is(.monitor-name, .monitor-info, .monitor-port, .monitor-pos, .monitor-rot) { color: var(--text); }
 [data-ui="anime"] .monitor-name { font: 800 clamp(13px, 6cqi, 22px) / 1.25 var(--title); text-shadow: 0 0 12px color-mix(in srgb, var(--surface) 70%, transparent); }
 [data-ui="anime"] .monitor-info { align-items: flex-start; font-weight: 600; font-variant-numeric: tabular-nums; }
-[data-ui="anime"] :is(.monitor-port, .monitor-pos) { font-family: var(--font); font-weight: 600; font-size: 11px; }
+[data-ui="anime"] :is(.monitor-port, .monitor-pos) { font-family: var(--font); font-weight: 600; font-size: var(--fs-sm); }
 [data-ui="anime"] .monitor-port { padding: 2px 7px; margin: -2px 0 0 -3px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--surface) 82%, transparent); }
 [data-ui="anime"] .monitor-pos { bottom: 11px; right: 12px; }
 /* Con la info en una sola línea (tarjetas bajas, App.css) sube sobre la fila de la posición. */
@@ -153,15 +159,16 @@
 [data-ui="anime"] .monitor.focused .monitor-screen::after { width: 8px; height: 8px; background: var(--accent); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--surface) 82%, transparent); }
 [data-ui="anime"] .monitor:is(.disabled, .mirror) { opacity: 1; outline: 0; }
 [data-ui="anime"] .monitor:is(.disabled, .mirror):focus-visible { outline: 2px solid var(--focus-ring); }
-[data-ui="anime"] .monitor.mirror { z-index: 2; }
+/* El espejo, detrás de su origen también si está elegido (App.css). */
+[data-ui="anime"] .monitor.mirror { z-index: 0; }
 /* Apagada: superficie lisa. Duplicada: la misma, teñida del acento (va unida a su origen). */
 [data-ui="anime"] .monitor:is(.disabled, .mirror) .monitor-screen::before { background: var(--surface-2); }
 [data-ui="anime"] .monitor.mirror .monitor-screen::before { background: linear-gradient(var(--accent-soft) 0 0), var(--surface-2); }
 [data-ui="anime"] .guide { background: var(--accent); opacity: .9; }
 
 /* -------------------------------------------------------- Barra superior */
-[data-ui="anime"] .topbar { position: relative; z-index: 2; height: 52px; padding: 0 6px 0 4px; background: none; border: 0; animation: anime-top .3s var(--out) backwards; }
-[data-ui="anime"] .brand h1 { font: 800 19px/1 var(--title); letter-spacing: 0; color: var(--text); }
+[data-ui="anime"] .topbar { position: relative; z-index: 2; height: 52px; padding: 0 6px 0 4px; background: none; border: 0; animation: anime-top var(--t-slow) var(--out) backwards; }
+[data-ui="anime"] .brand h1 { font: 800 var(--fs-xl)/1 var(--title); letter-spacing: 0; color: var(--text); }
 [data-ui="anime"] .logo { width: 32px; height: 32px; box-shadow: none; }
 /* Paralelogramos: la pieza se inclina y su contenido se endereza. */
 [data-ui="anime"] :is(.monitor-tabs, .actions) {
@@ -169,14 +176,17 @@
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--lift);
 }
 [data-ui="anime"] .tab > *, [data-ui="anime"] .actions button > * { transform: skewX(8deg); }
+[data-ui="anime"] .actions button[data-tip]:focus-visible::after { transform: skewX(8deg); } /* el nombre al enfocar (App.css), derecho */
 [data-ui="anime"] .monitor-tabs { flex: 0 1 auto; margin: 0 auto; justify-content: flex-start; }
 [data-ui="anime"] .tab { height: 32px; padding: 0 15px; font-weight: 700; color: var(--text-2); }
 [data-ui="anime"] .tab.active, [data-ui="anime"] .tab.active:hover:not(:disabled) { color: var(--accent-fg); }
 /* La activa va sobre el acento: su contorno de foco (por dentro, App.css) toma el color del texto. */
-[data-ui="anime"] :is(.tab.active, .segmented button.active):focus-visible { outline-color: var(--accent-fg); }
+/* Sobre el relleno de acento, el contorno va 4 px dentro: pegado al borde se fundía con el fondo
+   oscuro y solo parecía que la pastilla encogía. */
+[data-ui="anime"] :is(.tab.active, .segmented button.active):focus-visible { outline-color: var(--accent-fg); outline-offset: -4px; }
 [data-ui="anime"]:is([data-theme="pixel"], [data-theme="terminal"]) .tab { padding: 0 9px; font-size: var(--fs-sm); } /* monoespaciada: más ancha */
 [data-ui="anime"] .monitor-tabs > .tab-ind { border: 0; border-radius: var(--r-xs); background: var(--accent); box-shadow: none; }
-[data-ui="anime"] :is(.tab-ind, .settings-ind).ready { transition: transform .45s var(--out), opacity var(--t-fast); }
+[data-ui="anime"] :is(.tab-ind, .settings-ind).ready { transition: transform var(--t-slide) var(--out), opacity var(--t-fast); }
 [data-ui="anime"] button.icon { width: 34px; height: 32px; color: var(--text-2); border-radius: var(--r-xs); }
 [data-ui="anime"] .actions button.icon:hover:not(:disabled) { color: var(--text); background: var(--active); }
 [data-ui="anime"] .actions button.auto-btn { height: 32px; border-color: transparent; background: transparent; box-shadow: none; color: var(--text-2); }
@@ -184,51 +194,55 @@
 /* ------------------------------------------------------------- Avisos */
 [data-ui="anime"] :is(.error, .include-banner) {
   position: relative; z-index: 1; margin: 0; border: 1px solid var(--line); background-color: var(--surface);
-  animation: anime-top .3s var(--out) backwards;
+  animation: anime-top var(--t-slow) var(--out) backwards;
 }
 [data-ui="anime"] .chip { font-weight: 700; }
 
 /* ------------------------- Panel: ficha con el encuadre de la pantalla */
 [data-ui="anime"] .panel {
-  position: relative; z-index: 1; gap: 0; padding: 0; scrollbar-width: none;
+  position: relative; z-index: 1; gap: 0; padding: 0; scrollbar-width: thin; /* que se vea que hay más abajo */
   border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--lift);
-  animation: anime-side .3s var(--out) .06s backwards;
+  animation: anime-side var(--t-slow) var(--out) .06s backwards;
 }
-/* El panel se remonta al cambiar de pantalla: solo el contenido vuelve a entrar, escalonado
-   30 ms por pieza y 90 ms como mucho (App.css llega a 140). */
+/* El panel se remonta al cambiar de pantalla: solo el contenido vuelve a entrar, de una vez
+   (App.css). La cortinilla de la cabecera ya marca el cambio. */
 [data-ui="anime"] .content:not([data-dir="0"]) .panel { animation: none; }
-[data-ui="anime"] :is(.panel-body > :nth-child(n+4), .panel > .panel-body ~ *) { animation-delay: 90ms; }
-[data-ui="anime"] .panel-head { position: relative; container-type: inline-size; gap: 3px; padding: 132px 22px 12px; overflow: clip; border-radius: calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px) 0 0; }
+/* La franja del cuadro (--art-h) es corta: más alta empujaba los controles fuera de la vista
+   en ventanas bajas. El título monta sobre su último tramo, ya fundido con la superficie
+   (position: relative, para pintarse encima del ::before). */
+[data-ui="anime"] .panel { --art-h: 84px; }
+[data-ui="anime"] .panel-head { position: relative; container-type: inline-size; gap: 3px; padding: calc(var(--art-h) - 8px) 22px 12px; overflow: clip; border-radius: calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px) 0 0; }
+[data-ui="anime"] .panel-head > * { position: relative; }
 [data-ui="anime"] .panel > .panel-head { animation: none; }
 /* El encuadre de la pantalla elegida se funde con la ficha: el último tramo del degradado es la superficie. */
 [data-ui="anime"] .panel-head::before {
   --bw: calc(100cqw + 44px); /* + relleno lateral de la cabecera */
   --w: calc(var(--zoom) * max(var(--bw), 218px));
-  content: ""; position: absolute; inset: 0 0 auto; height: 136px;
+  content: ""; position: absolute; inset: 0 0 auto; height: var(--art-h);
   background:
-    linear-gradient(transparent 45%, var(--surface)),
+    linear-gradient(transparent 40%, var(--surface)),
     var(--art)
       clamp(var(--bw) - var(--w), .62 * var(--bw) - var(--fx) * var(--w), 0px)
-      clamp(136px - var(--w) / 1.6, 52px - var(--fy) * var(--w) / 1.6, 0px) / var(--w) auto no-repeat;
+      clamp(var(--art-h) - var(--w) / 1.6, .38 * var(--art-h) - var(--fy) * var(--w) / 1.6, 0px) / var(--w) auto no-repeat;
 }
 /* Cortinilla al cambiar de pantalla: frena al final, así destapa el cuadro casi enseguida. */
 [data-ui="anime"] .content:not([data-dir="0"]) .panel-head::after {
-  content: ""; position: absolute; left: -10%; top: 0; width: 120%; height: 136px; transform: translateX(-130%);
+  content: ""; position: absolute; left: -10%; top: 0; width: 120%; height: calc(var(--art-h) - 8px); transform: translateX(-130%);
   background: linear-gradient(105deg, var(--surface) 90%, var(--accent) 90% 91%, transparent 91%);
-  animation: anime-wipe .3s var(--out);
+  animation: anime-wipe var(--t-slow) var(--out);
 }
 /* Con el teclado (html.kbd-nav, ver App.css) cambiar de pantalla es inmediato: sin cortinilla,
    sin acercamiento del encuadre y sin paneo del fondo. */
 [data-ui="anime"].kbd-nav .panel-head::after,
 [data-ui="anime"].kbd-nav .monitor-screen::before { animation-duration: 0s !important; animation-delay: 0s !important; }
 [data-ui="anime"].kbd-nav body::before { transition-duration: 0s !important; }
-[data-ui="anime"] .panel-title h2 { font-size: 20px; line-height: 1.3; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+[data-ui="anime"] .panel-title h2 { font-size: var(--fs-xl); line-height: 1.3; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
 [data-ui="anime"] .panel-sub { font-weight: 500; }
 [data-ui="anime"] .panel .hint { text-wrap: pretty; }
 [data-ui="anime"] :is(.panel > .toggle, .panel-body, .panel > .card, .meta-details) { margin-inline: 22px; }
 [data-ui="anime"] .panel-body { gap: 0; }
 [data-ui="anime"] .panel-section, [data-ui="anime"] .panel-section:not(:first-child) { gap: 10px; padding: 18px 0 0; border: 0; }
-[data-ui="anime"] .section-title, [data-ui="anime"] .card h3 { font: 800 14px/1.4 var(--title); color: var(--text); }
+[data-ui="anime"] .section-title, [data-ui="anime"] .card h3 { font: 800 var(--fs-base)/1.4 var(--title); color: var(--text); }
 [data-ui="anime"] .panel .toggle { align-items: center; padding-block: 10px; }
 [data-ui="anime"] .panel-section > .row:not(fieldset) { flex-direction: column; gap: 8px; }
 [data-ui="anime"] .panel-section .row:not(fieldset) > .field, [data-ui="anime"] .panel-section > .field {
@@ -253,11 +267,11 @@
 
 /* --------------------------------- Interruptores y control segmentado */
 [data-ui="anime"] .toggle-track { width: 42px; height: 24px; margin: 0; border: 1.5px solid var(--line-strong); }
-[data-ui="anime"] .toggle-track::after { top: 2.5px; left: 2.5px; width: 16px; height: 16px; transition: transform .4s var(--out); }
+[data-ui="anime"] .toggle-track::after { top: 2.5px; left: 2.5px; width: 16px; height: 16px; transition: transform var(--t-slide) var(--out); }
 [data-ui="anime"] .toggle input:checked + .toggle-track { border-color: var(--accent); }
 [data-ui="anime"] .toggle input:checked + .toggle-track::after { transform: translateX(18px); background: var(--accent-fg); }
 [data-ui="anime"] .segmented { border: 1.5px solid var(--line-strong); background: var(--surface); }
-[data-ui="anime"] .segmented::before { border-radius: var(--r-xs); background: var(--accent); box-shadow: none; transition: transform .45s var(--out), opacity var(--t-fast); }
+[data-ui="anime"] .segmented::before { border-radius: var(--r-xs); background: var(--accent); box-shadow: none; transition: transform var(--t-slide) var(--out), opacity var(--t-fast); }
 [data-ui="anime"] .segmented button { height: 28px; font-weight: 700; transition: none; }
 [data-ui="anime"] .segmented button.active, [data-ui="anime"] .segmented button.active:hover:not(:disabled) { color: var(--accent-fg); }
 
@@ -270,13 +284,16 @@
 }
 [data-ui="anime"] .action-bar > span { color: var(--text); font-weight: 700; }
 [data-ui="anime"] .action-bar button { height: 36px; padding: 0 15px; }
-[data-ui="anime"] .toast { transform: none; translate: -50% 0; padding: 11px 18px; font-weight: 600; border-radius: var(--r-lg); box-shadow: var(--lift); }
-[data-ui="anime"] :is(.action-bar, .toast) { animation: anime-rise .5s var(--out); }
+[data-ui="anime"] .toast { padding: 11px 18px; font-weight: 600; border-radius: var(--r-lg); box-shadow: var(--lift); }
+[data-ui="anime"] .toast.error { padding: 8px 8px 8px 18px; }
+/* La barra de Anime es más alta y está más arriba: los avisos suben algo más sobre ella. */
+[data-ui="anime"] .action-bar ~ .toasts { translate: 0 -72px; }
+[data-ui="anime"] :is(.action-bar, .toast) { animation: anime-rise var(--t-scene) var(--out); }
 
 /* ------------------------------------------------------------- Diálogos */
-[data-ui="anime"] :is(.dlg, .modal) { border: 1px solid var(--line); border-radius: var(--r-xl); animation: anime-rise .5s var(--out); }
-[data-ui="anime"] .tq { border: 1px solid var(--line); transform-origin: calc(100% - 18px) 0; animation: anime-rise .35s var(--out); }
-[data-ui="anime"] .tp-card { border: 1.5px solid var(--line); box-shadow: none; transition: transform .3s var(--out); }
+[data-ui="anime"] :is(.dlg, .modal) { border: 1px solid var(--line); border-radius: var(--r-xl); animation: anime-rise var(--t-scene) var(--out); }
+[data-ui="anime"] .tq { border: 1px solid var(--line); transform-origin: calc(100% - 18px) 0; animation: anime-rise var(--t-slide) var(--out); }
+[data-ui="anime"] .tp-card { border: 1.5px solid var(--line); box-shadow: none; transition: transform var(--t-slow) var(--out); }
 [data-ui="anime"] .tp-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent); }
 [data-ui="anime"] .tp-card:hover { transform: translateY(-2px); }
 

@@ -142,6 +142,36 @@ pub fn verify_sums_signature(sums: &[u8], sig: &str, pubkey: &str) -> Result<(),
         .map_err(|e| format!("la firma no coincide: {e}"))
 }
 
+/// sha256 que `SHA256SUMS` da para `name`, después de comprobar la firma de `sums` con
+/// `pubkey`. El nombre debe figurar una sola vez: con dos sumas no se sabría cuál vale.
+pub fn signed_sha256(sums: &[u8], sig: &str, pubkey: &str, name: &str) -> Result<String, String> {
+    verify_sums_signature(sums, sig, pubkey)?;
+    let mut found = parse_sums(&String::from_utf8_lossy(sums))
+        .into_iter()
+        .filter(|(f, _)| f == name)
+        .map(|(_, h)| h);
+    let expected = found
+        .next()
+        .ok_or_else(|| format!("{name} no figura en SHA256SUMS"))?;
+    if found.next().is_some() {
+        return Err(format!("{name} figura más de una vez en SHA256SUMS"));
+    }
+    Ok(expected)
+}
+
+/// La descarga `file` debe tener el sha256 `expected` (de [`signed_sha256`]).
+pub fn check_sha256(file: &Path, expected: &str) -> Result<(), String> {
+    let got = sha256_file(file)?;
+    if got == expected {
+        Ok(())
+    } else {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        Err(format!(
+            "el sha256 de {name} no coincide (SHA256SUMS: {expected}, descarga: {got}), no se instala"
+        ))
+    }
+}
+
 fn instructions_for(kind: InstallKind) -> Option<String> {
     match kind {
         InstallKind::Nix => Some(
@@ -1372,17 +1402,11 @@ pub fn install(status: &UpdateStatus, prompt: bool) -> Result<(), String> {
     let result = (|| {
         let sums = http_get(sums_url)?;
         let sig = String::from_utf8(http_get(sig_url)?).map_err(|_| "firma no válida")?;
-        verify_sums_signature(&sums, &sig, PUBKEY)?;
-        let expected = parse_sums(&String::from_utf8_lossy(&sums))
-            .into_iter()
-            .find(|(f, _)| *f == name)
-            .map(|(_, h)| h)
-            .ok_or_else(|| format!("{name} no figura en SHA256SUMS"))?;
+        // Firma de las sumas antes de descargar nada; después, el sha de la descarga.
+        let expected = signed_sha256(&sums, &sig, PUBKEY, &name)?;
         let file = dir.join(&name);
         download(asset_url, &file)?;
-        if sha256_file(&file)? != expected {
-            return Err("el sha256 de la descarga no coincide, no se instala".into());
-        }
+        check_sha256(&file, &expected)?;
         match kind {
             InstallKind::AppImage => install_appimage(&file, &version),
             InstallKind::Local => install_local(&file, &dir, &expected, &version, prompt),
@@ -1401,6 +1425,24 @@ pub fn install(status: &UpdateStatus, prompt: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mientras la publicación sube los ficheros, una versión sin la firma de las sumas no
+    /// es instalable (y `install` diría «versión sin firma»).
+    #[test]
+    fn una_version_sin_firma_no_esta_completa() {
+        let rel = |names: &[&str]| -> Release {
+            let assets: Vec<_> = names
+                .iter()
+                .map(|n| serde_json::json!({"name": n, "browser_download_url": format!("https://x/{n}")}))
+                .collect();
+            serde_json::from_value(serde_json::json!({"tag_name": "v9.9.9", "assets": assets}))
+                .unwrap()
+        };
+        assert!(rel(&["SHA256SUMS", "SHA256SUMS.minisig"]).is_complete());
+        assert!(!rel(&["SHA256SUMS"]).is_complete());
+        assert!(!rel(&["SHA256SUMS.minisig"]).is_complete());
+        assert!(!rel(&[]).is_complete());
+    }
 
     /// Regresión: sin actualización automática por arquitectura o libc (aarch64, musl), un
     /// .deb o un pacman no traían instrucciones y la interfaz no explicaba qué hacer.

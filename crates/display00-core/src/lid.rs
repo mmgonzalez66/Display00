@@ -9,12 +9,17 @@
 //!
 //! Las fuentes 2 y 3 solo se usan si algún dispositivo de entrada anuncia `SW_LID`: en
 //! un sobremesa (`None`) no se lanza ningún proceso.
+//!
+//! Solo para tests: con `DISPLAY00_LID_FILE` la tapa sale de ese fichero (ver
+//! [`simulated`]) y no se mira el hardware.
 
+use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Lid {
     Open,
     Closed,
@@ -22,7 +27,28 @@ pub enum Lid {
 
 /// `None` si el equipo no expone la tapa (sobremesa) o no se puede leer.
 pub fn state() -> Option<Lid> {
+    if let Some(file) = std::env::var_os("DISPLAY00_LID_FILE") {
+        // Solo para tests: si llega al entorno de una sesión de verdad, que se note en el registro.
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            eprintln!(
+                "Display00: DISPLAY00_LID_FILE={} — la tapa se lee de ese fichero, no del hardware",
+                file.to_string_lossy()
+            );
+        });
+        return simulated(std::fs::read_to_string(file).ok().as_deref());
+    }
     acpi_state().or_else(switch_state)
+}
+
+/// Tapa de los tests (`DISPLAY00_LID_FILE`): `open` o `closed`; un fichero ausente o con
+/// otra cosa es un equipo sin tapa.
+fn simulated(text: Option<&str>) -> Option<Lid> {
+    match text?.trim() {
+        "open" => Some(Lid::Open),
+        "closed" => Some(Lid::Closed),
+        _ => None,
+    }
 }
 
 /// ¿Expone este equipo el estado de la tapa? (Falso en sobremesas.)
@@ -225,5 +251,22 @@ mod tests {
             Some(Lid::Closed)
         );
         assert_eq!(parse_bool_reply(""), None);
+    }
+
+    /// La interfaz recibe `"open"`/`"closed"` (ver `LidStatus` en `types.ts`).
+    #[test]
+    fn se_serializa_en_minusculas() {
+        assert_eq!(serde_json::to_string(&Lid::Open).unwrap(), r#""open""#);
+        assert_eq!(serde_json::to_string(&Lid::Closed).unwrap(), r#""closed""#);
+    }
+
+    #[test]
+    fn tapa_simulada_de_los_tests() {
+        assert_eq!(simulated(Some("open\n")), Some(Lid::Open));
+        assert_eq!(simulated(Some("closed")), Some(Lid::Closed));
+        // Fichero ausente o con otra cosa: equipo sin tapa.
+        assert_eq!(simulated(None), None);
+        assert_eq!(simulated(Some("")), None);
+        assert_eq!(simulated(Some("abierta")), None);
     }
 }

@@ -1,4 +1,4 @@
-import type { Conflict, TakeoverResult } from "./types";
+import type { Conflict, TakeoverReport } from "./types";
 
 export interface ConflictGroup {
   file: string;
@@ -21,7 +21,7 @@ export const lineRange = (c: Conflict) =>
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export function takeoverSummary(r: TakeoverResult): string {
+export function takeoverSummary(r: TakeoverReport): string {
   const rules = plural(r.disabled, "regla desactivada", "reglas desactivadas");
   const files = plural(r.files.length, "archivo", "archivos");
   const bk = r.backups.length > 0 ? " Copia de seguridad creada." : "";

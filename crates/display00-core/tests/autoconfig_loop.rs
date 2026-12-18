@@ -123,7 +123,7 @@ fn new_monitor_best_mode_placed_right_and_remembered() {
     db.remember(std::slice::from_ref(&known));
 
     let set = vec![known.clone(), unknown("HDMI-A-1", "Unknown EDID Z")];
-    let prev = vec!["Known A".to_string()];
+    let prev = vec![MonitorId::from("Known A")];
     let p = plan(&mut db, &set, Some(&prev));
     assert!(!p.from_profile);
     assert_eq!(p.new_monitors, vec!["Unknown EDID Z".to_string()]);

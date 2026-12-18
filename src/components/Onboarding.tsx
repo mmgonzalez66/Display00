@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { completeOnboarding, lidStatus, scanConflicts, setLidMode } from "../lib/api";
+import { lidCache } from "../lib/backendCache";
 import { isInternal, type Monitor, type SystemInfo } from "../lib/types";
 import { focusInitial, useDialog } from "../lib/useDialog";
 import "./dialogs.css";
@@ -20,6 +21,8 @@ type Step = "welcome" | "system" | "manage" | "lid" | "done";
 export function Onboarding({ info, monitors, onTakeover, onFinish, onError }: Props) {
   const laptop = monitors.some(isInternal);
   const [i, setI] = useState(0);
+  // Sentido del último cambio de paso: el contenido nuevo entra por ese lado.
+  const [dir, setDir] = useState<"fwd" | "back" | null>(null);
   const [conflicts, setConflicts] = useState<number | null>(null);
   const [canTakeover, setCanTakeover] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -60,7 +63,10 @@ export function Onboarding({ info, monitors, onTakeover, onFinish, onError }: Pr
     if (!busy && el && !el.contains(document.activeElement)) focusInitial(el);
   }, [step, busy, ref]);
 
-  const next = () => setI((n) => Math.min(n + 1, steps.length - 1));
+  const next = () => {
+    setDir("fwd");
+    setI((n) => Math.min(n + 1, steps.length - 1));
+  };
 
   const manage = async () => {
     setBusy(true);
@@ -80,7 +86,9 @@ export function Onboarding({ info, monitors, onTakeover, onFinish, onError }: Pr
     setLid(on);
     setLidBusy(true); // una petición cada vez: respuestas desordenadas dejarían otro valor
     try {
-      setLid((await setLidMode(on)).enabled);
+      const s = await setLidMode(on);
+      lidCache.set(s); // la tarjeta de la tapa lo enseña ya, sin esperar al siguiente sondeo
+      setLid(s.enabled);
     } catch (e) {
       setLid(!on);
       setError(String(e));
@@ -92,7 +100,7 @@ export function Onboarding({ info, monitors, onTakeover, onFinish, onError }: Pr
   return (
     <div className="dlg-backdrop stack">
       <div ref={ref} className="dlg ob" role="dialog" aria-modal="true" aria-labelledby="ob-title">
-        <div className="ob-body">
+        <div key={step} className={`ob-body ${dir ? `ob-${dir}` : ""}`}>
           {step === "welcome" && (
             <>
               <img className="ob-logo" src="/logo.svg" alt="" draggable={false} />
@@ -175,7 +183,7 @@ export function Onboarding({ info, monitors, onTakeover, onFinish, onError }: Pr
               <h2 id="ob-title">Todo listo</h2>
               <p>
                 {plan && plan.length > 0
-                  ? "Display00 se encargará de tus pantallas. Ahora verás la nueva disposición para que la mantengas o la revierta."
+                  ? "Display00 se encargará de tus pantallas. Ahora verás la nueva disposición para que la mantengas o la reviertas."
                   : plan
                     ? "Display00 se encargará de tus pantallas."
                     : "Ya puedes organizar tus pantallas. Si quieres que Display00 se encargue de ellas, activa la autoconfiguración desde la barra superior."}
@@ -191,13 +199,14 @@ export function Onboarding({ info, monitors, onTakeover, onFinish, onError }: Pr
             ))}
           </div>
           <span className="spacer" />
-          {step !== "done" && (
+          {/* En «manage» ya está «Ahora no»: cuatro salidas en un paso eran demasiadas. */}
+          {step !== "done" && step !== "manage" && (
             <button className="ghost" onClick={() => finish()} disabled={busy}>
               Saltar
             </button>
           )}
           {i > 0 && (
-            <button onClick={() => { setError(null); setI(i - 1); }} disabled={busy}>
+            <button onClick={() => { setError(null); setDir("back"); setI(i - 1); }} disabled={busy}>
               Atrás
             </button>
           )}

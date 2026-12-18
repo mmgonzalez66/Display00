@@ -4,12 +4,15 @@ import { useDialog } from "../lib/useDialog";
 import "./dialogs.css";
 import "./whatsnew.css";
 
+/** Comillas rectas del CHANGELOG ("Anime") → españolas («Anime»). El código se deja tal cual. */
+const quotes = (t: string) => t.replace(/"([^"\n]+)"/g, "«$1»");
+
 /** Renderiza `código` y **negrita** como elementos React (sin HTML crudo). */
 export function renderInline(text: string): ReactNode[] {
   return text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g).map((part, i) => {
     if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) return <code key={i}>{part.slice(1, -1)}</code>;
-    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
-    return <Fragment key={i}>{part}</Fragment>;
+    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) return <strong key={i}>{quotes(part.slice(2, -2))}</strong>;
+    return <Fragment key={i}>{quotes(part)}</Fragment>;
   });
 }
 
@@ -41,8 +44,7 @@ export function WhatsNew({ entries: recent, all, mode: initial, onClose }: {
     <div className="dlg-backdrop stack" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <div
         ref={ref}
-        className="dlg wn"
-        style={{ width: "min(560px, 94vw)" }}
+        className="dlg wn dlg-md"
         role="dialog"
         aria-modal="true"
         aria-labelledby="wn-title"

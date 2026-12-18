@@ -199,6 +199,26 @@ check(resolveTheme("no-existe" as never, true).id === DEFAULT_DARK, "desconocido
 check(resolveTheme("no-existe" as never, false).id === DEFAULT_LIGHT, "desconocido + claro -> por defecto claro");
 for (const t of THEMES) check(resolveTheme(t.id, !(t.scheme === "dark")).id === t.id, `${t.id}: resolveTheme lo respeta`);
 
+// setTheme: pinta, guarda una vez y no repite si no cambia (useTheme comparte este estado).
+{
+  const { setTheme } = await import("./theme.ts");
+  const props = new Map<string, string>();
+  const dataset: Record<string, string> = {};
+  def("document", { documentElement: { dataset, style: { setProperty: (k: string, v: string) => void props.set(k, v), removeProperty() {} } } });
+  store.clear();
+  const writes: string[] = [];
+  const realSet = ls.setItem;
+  ls.setItem = (k: string, v: string) => { if (k === "display00.theme") writes.push(v); realSet(k, v); };
+  setTheme("sakura");
+  check(dataset.theme === "sakura", "setTheme: pinta el tema", String(dataset.theme));
+  check(props.get("--accent") === getTheme("sakura")?.tokens.accent, "setTheme: fija los tokens");
+  check(writes.join() === "sakura", "setTheme: guarda una vez", writes.join());
+  setTheme("sakura");
+  check(writes.length === 1, "setTheme: el mismo tema no vuelve a guardarse ni a pintarse", writes.join());
+  ls.setItem = realSet;
+  store.clear();
+}
+
 // Tema "vision" y reglas CSS de decoración
 const vision = getTheme("vision");
 check(vision !== undefined, "tema vision existe");

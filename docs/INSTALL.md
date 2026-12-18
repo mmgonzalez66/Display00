@@ -1,17 +1,17 @@
 # Instalación
 
-Todos los paquetes se publican en la página de [Releases](https://github.com/mmgonzalez66/Display00/releases/latest). Los nombres de archivo de la versión 0.6.1 son:
+Todos los paquetes se publican en la página de [Releases](https://github.com/mmgonzalez66/Display00/releases/latest). Los nombres de archivo de la versión 0.6.2 son:
 
 | Archivo | Para |
 |---|---|
-| `Display00_0.6.1_amd64.deb` | Debian, Ubuntu y derivadas |
-| `Display00-0.6.1-1.x86_64.rpm` | Fedora, openSUSE |
-| `Display00_0.6.1_amd64.AppImage` | cualquier distro x86_64 |
-| `display00-0.6.1-linux-x86_64.tar.gz` | binarios + unidad systemd + `.desktop` + iconos |
+| `Display00_0.6.2_amd64.deb` | Debian, Ubuntu y derivadas |
+| `Display00-0.6.2-1.x86_64.rpm` | Fedora, openSUSE |
+| `Display00_0.6.2_amd64.AppImage` | cualquier distro x86_64 |
+| `display00-0.6.2-linux-x86_64.tar.gz` | binarios + unidad systemd + `.desktop` + iconos |
 | `SHA256SUMS` | sumas de verificación de todo lo anterior |
 | `SHA256SUMS.minisig` | firma minisign de `SHA256SUMS` |
 
-> En versiones posteriores el número cambia en el nombre del archivo. Los comandos usan `releases/latest/download/<archivo>`; sustituye `0.6.1` por la versión actual.
+> En versiones posteriores el número cambia en el nombre del archivo. Los comandos usan `releases/latest/download/<archivo>`; sustituye `0.6.2` por la versión actual.
 
 Requisitos comunes: Hyprland (Lua 0.55+ o `hyprland.conf` clásico), `webkit2gtk-4.1` y GTK 3. Los paquetes `.deb` y `.rpm` ya los declaran como dependencias.
 
@@ -107,9 +107,9 @@ El servicio de usuario `display00d` debe estar activo siempre, aunque no abras l
 
 | Instalación | Qué ocurre |
 |---|---|
-| `.deb` / `.rpm` / AUR | el paquete lo habilita para **todos los usuarios** (`systemctl --global enable display00d`) y lo inicia ya en las sesiones abiertas; sin systemd en marcha no hace nada y la app usa el autoarranque XDG |
+| `.deb` / `.rpm` / AUR | el paquete lo habilita para **todos los usuarios** (`systemctl --global enable display00d`) y lo inicia ya en las sesiones abiertas; sin systemd en marcha no hace nada y la app lo arranca con Hyprland (ver [Sin systemd](#sin-systemd-void-artix-gentoo)) |
 | `install.sh` | se habilita para tu usuario; con `--system`, de forma global |
-| AppImage | la app instala y arranca el servicio al abrirla por primera vez |
+| AppImage | la app instala y arranca el servicio al abrirla (y lo comprueba cada vez que se abre) |
 | NixOS / Home Manager | lo hace el módulo |
 
 Qué hace el servicio:
@@ -120,6 +120,7 @@ Qué hace el servicio:
 - Vuelve a aplicar tu configuración tras `hyprctl reload`.
 - Mantiene actualizado el archivo de monitores, para que al iniciar sesión ya salga bien.
 - Gestiona el modo tapa y consume casi nada en reposo.
+- En AppImage, `install.sh` de usuario y Nix (con `autoUpdate`), busca e instala las versiones nuevas (ver [Actualizaciones automáticas](#actualizaciones-automáticas)).
 
 Comprobarlo:
 
@@ -133,10 +134,10 @@ journalctl --user -u display00d -f
 Compatible con Debian 12+ y Ubuntu 22.04+ (el paquete se compila en Ubuntu 22.04, glibc 2.35).
 
 ```sh
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.1_amd64.deb
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.2_amd64.deb
 wget https://github.com/mmgonzalez66/Display00/releases/latest/download/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo apt install ./Display00_0.6.1_amd64.deb
+sudo apt install ./Display00_0.6.2_amd64.deb
 ```
 
 `apt` resuelve `libwebkit2gtk-4.1-0` y `libgtk-3-0`. Instala `/usr/bin/display00`, `/usr/bin/display00d` y la unidad `/usr/lib/systemd/user/display00d.service`, que el paquete habilita para todos los usuarios (ver [Servicio siempre activo](#servicio-siempre-activo)).
@@ -146,7 +147,7 @@ Después: `display00`
 ## Fedora y openSUSE (.rpm)
 
 ```sh
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.1-1.x86_64.rpm
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.2-1.x86_64.rpm
 wget https://github.com/mmgonzalez66/Display00/releases/latest/download/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 ```
@@ -154,13 +155,13 @@ sha256sum --ignore-missing -c SHA256SUMS
 Fedora:
 
 ```sh
-sudo dnf install ./Display00-0.6.1-1.x86_64.rpm
+sudo dnf install ./Display00-0.6.2-1.x86_64.rpm
 ```
 
 openSUSE (el paquete no está firmado):
 
 ```sh
-sudo zypper install --allow-unsigned-rpm ./Display00-0.6.1-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm ./Display00-0.6.2-1.x86_64.rpm
 ```
 
 Dependencias declaradas por soname (`libwebkit2gtk-4.1.so.0` y `libgtk-3.so.0`), que resuelven igual en Fedora y openSUSE. **Versiones 0.4.8 y anteriores en openSUSE:** declaraban `webkit2gtk4.1`, un nombre de Fedora que zypper no encuentra; instala `libwebkit2gtk-4_1-0` y `gtk3` y usa el [AppImage](#cualquier-distro-appimage) o el [tar.gz](#cualquier-distro-targz). Instala `/usr/bin/display00` y `/usr/bin/display00d`.
@@ -178,7 +179,7 @@ cd Display00/packaging/arch
 makepkg -si
 ```
 
-Este `PKGBUILD` descarga el tarball de la etiqueta `v0.6.1` de GitHub (necesita que esa etiqueta exista) y compila con `rust`, `nodejs` y `pnpm`. Para compilar la rama principal, usa `PKGBUILD-git`:
+Este `PKGBUILD` descarga el tarball de la etiqueta `v0.6.2` de GitHub (necesita que esa etiqueta exista) y compila con `rust`, `nodejs` y `pnpm`. Para compilar la rama principal, usa `PKGBUILD-git`:
 
 ```sh
 cp PKGBUILD-git PKGBUILD   # en una carpeta de trabajo limpia
@@ -194,7 +195,7 @@ yay -S display00-git    # última versión del repositorio
 paru -S display00
 ```
 
-Dependencias en tiempo de ejecución: `webkit2gtk-4.1`, `gtk3`, `glib2`. Opcionales: `hyprland`, `hyprlock` (bloqueo del modo tapa), `systemd` (servicio de usuario; en Artix u otras bases sin systemd se usa el autoarranque XDG, ver [Sin systemd](#sin-systemd-void-artix-gentoo)), `polkit` (instalar actualizaciones desde la app). El paquete instala `/usr/bin/display00`.
+Dependencias en tiempo de ejecución: `webkit2gtk-4.1`, `gtk3`, `glib2`. Opcionales: `hyprland`, `hyprlock` (bloqueo del modo tapa), `systemd` (servicio de usuario; en Artix u otras bases sin systemd el daemon arranca con Hyprland desde el archivo de monitores, ver [Sin systemd](#sin-systemd-void-artix-gentoo)), `polkit` (instalar actualizaciones desde la app). El paquete instala `/usr/bin/display00`.
 
 Después: `display00`
 
@@ -259,24 +260,24 @@ Con Nix, `display00` queda en el `PATH` del perfil o del sistema (al instalar el
 ## Cualquier distro: AppImage
 
 ```sh
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.1_amd64.AppImage
-chmod +x Display00_0.6.1_amd64.AppImage
-./Display00_0.6.1_amd64.AppImage
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.2_amd64.AppImage
+chmod +x Display00_0.6.2_amd64.AppImage
+./Display00_0.6.2_amd64.AppImage
 ```
 
 - Las AppImage necesitan **FUSE 2** (`libfuse2` / `libfuse2t64` en Debian/Ubuntu 24.04+, `fuse2` en Arch, `fuse` en Fedora, `libfuse2` en openSUSE, `fuse` en Void). Sin FUSE, ejecuta con:
 
   ```sh
-  ./Display00_0.6.1_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.6.2_amd64.AppImage --appimage-extract-and-run
   ```
 
   (la actualización automática y el servicio siguen funcionando: el daemon se copia a `~/.local/share/display00/`).
 
-- La AppImage incluye `display00d`. Al activar una función que lo necesita, la app lo **copia a `~/.local/share/display00/display00d`** y crea la unidad de usuario (o el autoarranque XDG) apuntando a esa copia, para que no dependa de la ubicación del AppImage.
+- La AppImage incluye `display00d`. Al abrirse, la app lo **copia a `~/.local/share/display00/display00d`** y crea la unidad de usuario (o, sin systemd, el arranque con Hyprland) apuntando a esa copia, para que no dependa de la ubicación del AppImage.
 - No se integra en el menú de aplicaciones por sí sola. Para tener el comando `display00`, entrada de menú e icono, usa el `install.sh` (desde un clon del repositorio):
 
   ```sh
-  ./scripts/install.sh --appimage /ruta/Display00_0.6.1_amd64.AppImage
+  ./scripts/install.sh --appimage /ruta/Display00_0.6.2_amd64.AppImage
   ```
 
   Lo instala como `~/.local/bin/display00` (con `.desktop` e icono); `--uninstall` lo elimina. Alternativa manual, solo el comando:
@@ -290,9 +291,9 @@ Después: `display00` (asegúrate de que `~/.local/bin` está en el `PATH`).
 ## Cualquier distro: tar.gz
 
 ```sh
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/display00-0.6.1-linux-x86_64.tar.gz
-tar xzf display00-0.6.1-linux-x86_64.tar.gz
-cd display00-0.6.1-linux-x86_64
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/display00-0.6.2-linux-x86_64.tar.gz
+tar xzf display00-0.6.2-linux-x86_64.tar.gz
+cd display00-0.6.2-linux-x86_64
 ```
 
 Contiene `display00`, `display00d`, `display00d.service`, `display00.desktop`, `icons/`, `install.sh`, `LICENSE` y `README.md`. La forma recomendada es el `install.sh` incluido, que **no compila nada** (instala los binarios que lleva al lado), crea la unidad de usuario con la ruta correcta, deja el marcador que permite la actualización automática y activa el servicio:
@@ -333,7 +334,7 @@ cd Display00
 | *(ninguna)* | instala en `~/.local` (binarios en `~/.local/bin`, unidad en `~/.config/systemd/user`) |
 | `--system` | instala en `/usr/local` usando `sudo` o `doas` (unidad en `/etc/systemd/user`) |
 | `-y`, `--yes` | no pregunta (instala dependencias y rustup sin confirmar) |
-| `--no-deps` | no intenta instalar dependencias del sistema (instálalas tú: Rust ≥ 1.88, Node ≥ 20, pnpm y los paquetes `-devel` de WebKitGTK 4.1 y GTK 3) |
+| `--no-deps` | no intenta instalar dependencias del sistema (instálalas tú: Rust ≥ 1.88, Node 20.19+ o 22.12+, pnpm y los paquetes `-devel` de WebKitGTK 4.1 y GTK 3) |
 | `--appimage RUTA` | instala un AppImage como `~/.local/bin/display00` (o `/usr/local/bin` con `--system`), con `.desktop` e icono; sin compilar |
 | `--uninstall` | desinstala (con el mismo `--system` que se usó al instalar) |
 | `-h`, `--help` | ayuda |
@@ -346,7 +347,7 @@ En NixOS el script se niega y remite al flake.
 
 `display00d` funciona con cualquier init (runit, OpenRC, s6, dinit...). No hay servicio de usuario propio para ellos: la app y `install.sh` lo arrancan **con Hyprland desde el archivo de monitores de Display00**. Qué hace la app según el entorno:
 
-| Entorno | Qué hace al activar una función |
+| Entorno | Qué hace la app al abrirse o al cambiar un ajuste |
 |---|---|
 | Unidad aportada por paquete/NixOS | `systemctl --user start display00d` (si el paquete ya la activó para todos) o `enable --now` |
 | systemd de usuario, sin unidad | copia el binario si hace falta, escribe `~/.config/systemd/user/display00d.service` y la activa |
@@ -437,14 +438,23 @@ Cada versión publicada en GitHub va **firmada con minisign** (`SHA256SUMS` + `S
 | Instalación | Actualización |
 |---|---|
 | `.deb` / `.rpm` / AUR (`display00`) / `install.sh --system` | un temporizador del sistema, `display00-update.timer` (root), comprueba cada 6 h e instala solo (AUR: el `.pkg.tar.zst` firmado de la release, con `pacman -U`); se omite si **cualquier** usuario tiene desactivado «Actualizar automáticamente». `install.sh --system` sin systemd usa una tarea de cron (`/etc/cron.d/display00`) |
-| AppImage / `install.sh` (usuario) | el propio servicio `display00d` mira cada minuto si hay versión nueva (sin gastar el cupo de la API de GitHub) y la instala en segundo plano en cuanto se publica |
+| AppImage / `install.sh` (usuario) | el propio servicio `display00d` consulta la API de GitHub cada hora y, entre medias, mira cada minuto si hay versión nueva (sin gastar el cupo de la API); la instala en segundo plano en cuanto se publica |
 | Nix (`autoUpdate`, por defecto) | igual que el AppImage: el servicio la instala en `~/.local/share/display00/nix` y el paquete la usa sin reconstruir |
 | Nix con `autoUpdate = false`, aarch64 | `nix flake update` y reconstruir |
 | `display00-git` (AUR) y compilado desde el código | `git pull` (y volver a compilar) |
 
 Todo funciona aunque no abras nunca la app: el servicio o el temporizador comprueban, instalan y reinician el servicio con la versión nueva.
 
-En la app: **Ajustes → Actualizaciones** muestra la versión, permite buscar, **instalar ahora** y tiene el interruptor **Actualizar automáticamente**. Si hay una versión nueva que no se instala sola (Nix sin `autoUpdate`, código), aparece un aviso en la barra. Cuando se instala una versión nueva con la app abierta (en segundo plano o con **Instalar ahora**), la app se reinicia sola con la versión nueva; si tienes cambios sin aplicar o una prueba pendiente de confirmar, espera a que termines.
+Conexiones a internet (solo con GitHub):
+
+- **Servicio de usuario** (AppImage, `install.sh` de usuario, Nix con `autoUpdate`): consulta `api.github.com/repos/mmgonzalez66/Display00/releases/latest` cada hora (la primera, 2 min después de arrancar si la anterior fue hace más de una hora) y, entre medias, hace cada minuto una petición `HEAD` a `github.com/mmgonzalez66/Display00/releases/latest`.
+- **Temporizador del sistema** (`.deb`, `.rpm`, AUR, `install.sh --system`): consulta la API 10 min después de arrancar el equipo y luego cada 6 h (con hasta 30 min de retraso aleatorio).
+- **App**: consulta la API al pulsar **Buscar actualizaciones** o **Instalar ahora** y, al abrirse, solo si nunca se ha comprobado.
+- Solo cuando hay una versión nueva se descargan `SHA256SUMS`, `SHA256SUMS.minisig` y el paquete que corresponde.
+
+Con **Actualizar automáticamente** desactivado, ni el servicio ni el temporizador se conectan; la app, solo en los casos anteriores.
+
+En la app: **Ajustes → Actualizaciones** muestra la versión, permite buscar, **instalar ahora** (solo donde Display00 puede instalarla; si no, explica cómo actualizar) y tiene el interruptor **Actualizar automáticamente**. Si hay una versión nueva que no se instala sola (Nix sin `autoUpdate`, código, o con el interruptor desactivado), aparece un aviso en la barra. Cuando se instala una versión nueva con la app abierta (en segundo plano o con **Instalar ahora**), la app se reinicia sola con la versión nueva; si tienes cambios sin aplicar o una prueba pendiente de confirmar, espera a que termines.
 
 Con `.deb`/`.rpm`/AUR/`install.sh --system`:
 
@@ -480,4 +490,4 @@ systemctl --user disable --now display00d
 | AppImage | borra el archivo, `~/.local/share/display00/` y `~/.config/systemd/user/display00d.service` (o `~/.config/autostart/display00d.desktop`) |
 | `install.sh` | `./scripts/install.sh --uninstall` (añade `--system` si instalaste así) |
 
-`./scripts/install.sh --uninstall` borra también la unidad de usuario, el autoarranque XDG, el fichero de pid, `~/.local/share/display00/` y el bloque de arranque del archivo de monitores (modo sin systemd). Los paquetes deb/rpm/pacman borran al desinstalarse el estado y la caché del actualizador de root (`/var/lib/display00`, `/var/cache/display00`). Sin `install.sh` y sin systemd, elimina también `~/.config/autostart/display00d.desktop` y el bloque `>>> display00d … <<< display00d` del archivo de monitores. La línea `source`/`require("monitors")` de tu configuración de Hyprland puedes dejarla o quitarla; el archivo `monitors.lua`/`monitors.conf` también es tuyo. Si dejaste que Display00 **tomara el control**, tus reglas `monitor` anteriores siguen comentadas con `[Display00] desactivado:` (tus monitores siguen configurados por `monitors.conf`/`monitors.lua`). Para recuperarlas, antes de desinstalar usa Ajustes → **Restaurar configuración anterior**; también hay una copia de seguridad de cada fichero tocado.
+`./scripts/install.sh --uninstall` borra también la unidad de usuario, el autoarranque XDG, el fichero de pid, `~/.local/share/display00/` y el bloque de arranque del archivo de monitores (modo sin systemd). Los paquetes deb/rpm/pacman borran al desinstalarse el estado y la caché del actualizador de root (`/var/lib/display00`, `/var/cache/display00`). Sin `install.sh` y sin systemd, elimina también `~/.config/autostart/display00d.desktop` y el bloque `>>> display00d … <<< display00d` del archivo de monitores. La línea `source`/`require("monitors")` de tu configuración de Hyprland puedes dejarla o quitarla; el archivo `monitors.lua`/`monitors.conf` también es tuyo. Si dejaste que Display00 **tomara el control**, tus reglas `monitor` anteriores siguen comentadas con `[Display00] desactivado:` (tus monitores siguen configurados por `monitors.conf`/`monitors.lua`). Para recuperarlas, antes de desinstalar usa **Ajustes → Pantallas → Restaurar configuración anterior**; también hay una copia de seguridad de cada fichero tocado.

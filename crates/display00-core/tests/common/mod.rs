@@ -6,17 +6,56 @@ use std::sync::Once;
 
 static INIT: Once = Once::new();
 
-/// Redirige HOME/XDG a un directorio temporal vacío (una vez por proceso de test).
+/// Aísla el proceso de test de la sesión real (una vez por proceso):
+/// - HOME y todas las carpetas XDG (también `XDG_RUNTIME_DIR`, donde van la marca de prueba
+///   y el pid del daemon) y las copias de seguridad, en un directorio temporal vacío;
+/// - sin `HYPRLAND_INSTANCE_SIGNATURE` ni `WAYLAND_DISPLAY`;
+/// - `hyprctl`, `systemctl` y `loginctl` de mentira, que siempre fallan, delante en `PATH`;
+/// - sin tapa (`DISPLAY00_LID_FILE` apunta a un fichero que no existe) y sin consultar los
+///   conectores de `/sys` (`DISPLAY00_ASSUME_CONNECTORS`).
 pub fn isolate_env() {
     INIT.call_once(|| {
         let dir = std::env::temp_dir().join(format!("display00-core-it-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for tool in ["hyprctl", "systemctl", "loginctl"] {
+            let p = bin.join(tool);
+            std::fs::write(
+                &p,
+                "#!/bin/sh\necho \"$0: no disponible en los tests\" >&2\nexit 1\n",
+            )
+            .unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let runtime = dir.join("run");
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&runtime)
+                .unwrap();
+        }
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
         // SAFETY: se ejecuta una sola vez, antes de que los tests lean estas variables.
         unsafe {
             std::env::set_var("DISPLAY00_ASSUME_CONNECTORS", "1");
+            std::env::set_var("DISPLAY00_LID_FILE", dir.join("sin-tapa"));
+            std::env::set_var("DISPLAY00_BACKUP_DIR", dir.join("backups"));
             std::env::set_var("HOME", &dir);
             std::env::set_var("XDG_CONFIG_HOME", dir.join("config"));
             std::env::set_var("XDG_STATE_HOME", dir.join("state"));
+            std::env::set_var("XDG_DATA_HOME", dir.join("data"));
+            std::env::set_var("XDG_CACHE_HOME", dir.join("cache"));
+            std::env::set_var("XDG_RUNTIME_DIR", &runtime);
+            std::env::remove_var("HYPRLAND_INSTANCE_SIGNATURE");
+            std::env::remove_var("WAYLAND_DISPLAY");
+            std::env::set_var("PATH", path);
         }
     });
 }

@@ -81,4 +81,23 @@ t("applyUiStyle: fija dataset.ui", () => {
   assert.equal(dataset.ui, "vision");
 });
 
+t("setUiStyle: aplica, guarda una vez y no repite si no cambia", () => {
+  const dataset: Record<string, string> = { ui: "vision" };
+  def("document", { documentElement: { dataset } });
+  const writes: [string, string][] = [];
+  def("localStorage", { getItem: () => "vision", setItem: (k: string, v: string) => void writes.push([k, v]) });
+  M.setUiStyle("clasico");
+  assert.equal(dataset.ui, "clasico");
+  assert.deepEqual(writes, [[UI_STYLE_KEY, "clasico"]]);
+  M.setUiStyle("clasico");
+  assert.equal(writes.length, 1, "el mismo estilo no vuelve a guardarse");
+});
+t("setUiStyle: sin almacenamiento sigue funcionando (solo en memoria)", () => {
+  const dataset: Record<string, string> = {};
+  def("document", { documentElement: { dataset } });
+  def("localStorage", { getItem: () => null, setItem: () => { throw new Error("denegado"); } });
+  M.setUiStyle("anime");
+  assert.equal(dataset.ui, "anime");
+});
+
 console.log(`${n} pruebas ok`);

@@ -17,7 +17,9 @@ import { keyboardDriven } from "./inputMode.ts";
  *
  * Además marca el contenedor con `overflowing` cuando las pestañas no caben: el CSS solo lo
  * hace desplazable entonces, porque dentro de un contenedor con scroll WebKitGTK tampoco
- * anima la pastilla en la GPU.
+ * anima la pastilla en la GPU. En ese caso desplaza lo justo para que se vea la pestaña activa
+ * y marca con `fade-l` / `fade-r` los bordes por los que quedan más pestañas (el CSS los
+ * desvanece: sin barra de desplazamiento visible, es la pista de que hay más).
  *
  * @param active  identificador de la pestaña activa (vuelve a colocar al cambiar)
  * @param layout  cualquier valor que cambie cuando cambian las pestañas (alta, baja, nombre)
@@ -34,6 +36,21 @@ export function useSlidingIndicator<T extends HTMLElement>(
     const box = container.current;
     const el = ind.current;
     if (!box || !el) return;
+    const wide = () => box.scrollWidth > box.clientWidth + 1;
+    const edges = () => {
+      const over = wide();
+      box.classList.toggle("fade-l", over && box.scrollLeft > 1);
+      box.classList.toggle("fade-r", over && box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+    };
+    /** Desplaza lo justo para ver la pestaña entera, fuera del tramo desvanecido del borde. */
+    const reveal = (t: HTMLElement) => {
+      if (!wide()) return;
+      const fade = 28;
+      const left = t.offsetLeft - fade;
+      const right = t.offsetLeft + t.offsetWidth + fade - box.clientWidth;
+      if (box.scrollLeft > left) box.scrollLeft = Math.max(0, left);
+      else if (box.scrollLeft < right) box.scrollLeft = right;
+    };
     const place = (animate: boolean) => {
       box.classList.toggle(
         "overflowing",
@@ -43,8 +60,11 @@ export function useSlidingIndicator<T extends HTMLElement>(
       if (!t) {
         el.style.opacity = "0";
         last.current = "";
+        edges();
         return;
       }
+      reveal(t);
+      edges();
       const x = t.offsetLeft;
       const y = t.offsetTop;
       const w = t.offsetWidth;
@@ -78,7 +98,18 @@ export function useSlidingIndicator<T extends HTMLElement>(
     const ro = new ResizeObserver(() => place(false));
     ro.observe(box);
     for (const c of box.children) if (c !== el) ro.observe(c);
-    return () => ro.disconnect();
+    box.addEventListener("scroll", edges, { passive: true });
+    // La pestaña que recibe el foco con Tab también se ve entera: WebKitGTK no desplaza el
+    // contenedor hasta ella y se quedaba medio tapada bajo el borde desvanecido.
+    const onFocus = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement && e.target !== box) reveal(e.target);
+    };
+    box.addEventListener("focusin", onFocus);
+    return () => {
+      ro.disconnect();
+      box.removeEventListener("scroll", edges);
+      box.removeEventListener("focusin", onFocus);
+    };
   }, [container, active, layout, selector]);
   return ind;
 }

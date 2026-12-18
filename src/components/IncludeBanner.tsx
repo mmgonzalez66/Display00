@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { addInclude } from "../lib/api";
 import type { SystemInfo } from "../lib/types";
+import "./dialogs.css";
 
 interface Props {
   info: SystemInfo;
@@ -61,9 +62,11 @@ export function IncludeBanner({ info, onDone, onDismiss, onToast }: Props) {
         )}
         <div className="include-line">
           <code>{inc.line}</code>
-          <button onClick={copy} aria-label="Copiar la línea">
-            {copied ? "Copiado" : "Copiar"}
-          </button>
+          {/* Sin aria-label fijo: ocultaba el «Copiado». El aviso va aparte, en una región viva. */}
+          <button onClick={copy}>{copied ? "Copiado" : "Copiar"}</button>
+          <span className="sr-only" role="status">
+            {copied ? "Línea copiada" : ""}
+          </span>
         </div>
       </div>
       <div className="include-actions">

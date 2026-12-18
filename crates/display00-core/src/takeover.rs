@@ -327,7 +327,7 @@ impl Walk {
     }
 
     /// Trata una línea de include: `Some(SourceMonitors)` si es un conflicto; si no,
-    /// descarga los ficheros incluidos.
+    /// entra en los ficheros incluidos.
     fn include(
         &mut self,
         from: &Path,

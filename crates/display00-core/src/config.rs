@@ -67,7 +67,9 @@ fn lid_prelude(externals: &[String]) -> String {
         .map(|n| lua_quote(n))
         .collect::<Vec<_>>()
         .join(", ");
-    LID_PRELUDE.replace("@EXTERNOS@", &list)
+    LID_PRELUDE
+        .replace("@EXTERNOS@", &list)
+        .replace("@CLAVE@", crate::clamshell::LID_OFF_KEY)
 }
 
 const LID_PRELUDE: &str = r#"-- Display00: con la tapa cerrada y un monitor externo en uso, la pantalla interna se
@@ -93,7 +95,7 @@ local function display00_probe()
     local base = os.getenv("XDG_STATE_HOME")
     if not base or base == "" then base = (os.getenv("HOME") or "") .. "/.local/state" end
     local st = read(base .. "/display00/clamshell.json")
-    if not (st and st:find('"disabled_by_us"%s*:%s*true')) then return false end
+    if not (st and st:find('"@CLAVE@"%s*:%s*true')) then return false end
     for _, name in ipairs({ @EXTERNOS@ }) do
         for card = 0, 3 do
             local s = read("/sys/class/drm/card" .. card .. "-" .. name .. "/status")
@@ -481,7 +483,7 @@ pub fn render_file_vrr(
         let m = &mut shown[i];
         m.disabled = false;
         (m.width, m.height) = (0, 0);
-        if !m.scale.is_finite() || m.scale <= 0.0 {
+        if !Monitor::scale_ok(m.scale) {
             m.scale = 1.0;
         }
     }
@@ -1136,6 +1138,13 @@ pub fn add_include_in(dir: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// La clave que busca el preludio es la que escribe el modo tapa (`clamshell::State`).
+    #[test]
+    fn el_preludio_lee_la_clave_del_estado_del_modo_tapa() {
+        let pattern = format!("'\"{}\"%s*:%s*true'", crate::clamshell::LID_OFF_KEY);
+        assert!(lid_prelude(&[]).contains(&pattern), "{pattern}");
+    }
 
     #[test]
     fn vrr_hereda_el_global_si_coincide() {

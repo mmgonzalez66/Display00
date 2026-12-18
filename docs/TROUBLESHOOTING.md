@@ -21,7 +21,7 @@ Con la autoconfiguración activa, Display00 comenta tus reglas anteriores. Si al
 
 ## Restaurar mi configuración anterior a mano
 
-Lo normal es **Ajustes → Restaurar configuración anterior**. A mano:
+Lo normal es **Ajustes → Pantallas → Restaurar configuración anterior**. A mano:
 
 ```sh
 grep -rn "\[Display00\] desactivado: " ~/.config/hypr
@@ -58,9 +58,10 @@ journalctl --user -u display00d -f           # mensajes en vivo
 
 Causas habituales:
 
-- El servicio no está activo (ver [más abajo](#el-servicio-no-arranca-sin-systemd)). Actívalo: `systemctl --user enable --now display00d`.
+- El servicio no está activo. **Ajustes → Acerca de → Servicio** indica si está en marcha y, si la app no pudo arrancarlo al abrirse, el motivo. Actívalo: `systemctl --user enable --now display00d` (sin systemd, ver [más abajo](#el-servicio-no-arranca-sin-systemd)).
 - **Modo tapa desactivado** en la app (tarjeta "Tapa del portátil").
-- No hay `systemd-inhibit` ni `elogind-inhibit` (el log dice "aviso: no hay systemd-inhibit..."). Instálalo o configura `HandleLidSwitch=ignore` en `/etc/systemd/logind.conf`.
+- No hay `systemd-inhibit` ni `elogind-inhibit` (el log dice "aviso: no hay systemd-inhibit ni elogind-inhibit..."). Instálalo o configura `HandleLidSwitch=ignore` en `/etc/systemd/logind.conf`.
+- logind o polkit rechazan el inhibidor: el log dice "el inhibidor de logind terminó con código N a los X s: la tapa no queda bloqueada en logind; nuevo intento en N s", y el motivo del rechazo (p. ej. "Access denied") también queda en el registro. El daemon lo vuelve a pedir con esperas crecientes (2, 4, 8… s, hasta 5 min); mientras tanto, cerrar la tapa puede suspender el equipo.
 - Tu configuración de Hyprland tiene binds `switch:on/off:Lid Switch` que interfieren; desactívalos (la app avisa).
 - Otro gestor de energía (p. ej. `hypridle`, TLP) actúa sobre la tapa.
 - **Portátiles sin ACPI** (ARM: Apple Silicon con Asahi, Snapdragon...): la tapa se lee del interruptor `SW_LID` del dispositivo de entrada (si tu usuario está en el grupo `input`) o, si no, de la propiedad `LidClosed` de logind/elogind (necesita `busctl` o `dbus-send`). Comprueba que `busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager LidClosed` responde.
@@ -107,7 +108,7 @@ Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/
 - Error de FUSE (`dlopen(): error loading libfuse.so.2`): instala FUSE 2 (`libfuse2` en Debian/Ubuntu, `fuse2` en Arch, `fuse` en Fedora), o ejecuta:
 
   ```sh
-  ./Display00_0.6.1_amd64.AppImage --appimage-extract-and-run
+  ./Display00_0.6.2_amd64.AppImage --appimage-extract-and-run
   ```
 
 - Comprueba el permiso de ejecución: `chmod +x Display00_*.AppImage`.
@@ -115,7 +116,7 @@ Para hacerlo permanente, copia `/usr/share/applications/display00.desktop` a `~/
 
 ## El servicio no arranca (sin systemd)
 
-Sin systemd de usuario, la app (o `install.sh`) arranca el daemon y añade al archivo de monitores un bloque `>>> display00d` que lo arranca con Hyprland. Si tras reiniciar no está en marcha, casi siempre es que tu configuración principal no incluye el archivo de monitores: actívalo desde el aviso de la app (Ajustes → Acerca de → Servicio lo indica). Ver [INSTALL.md](INSTALL.md#sin-systemd-void-artix-gentoo).
+Sin systemd de usuario, la app (o `install.sh`) arranca el daemon y añade al archivo de monitores un bloque `>>> display00d` que lo arranca con Hyprland (Hyprland no lee el autoarranque XDG). Si tras reiniciar no está en marcha, casi siempre es que tu configuración principal no incluye el archivo de monitores: actívalo desde el aviso de la app. **Ajustes → Acerca de → Servicio** indica si falta el include, si no se pudo añadir el bloque (archivo de solo lectura) y si el daemon está en marcha. Ver [INSTALL.md](INSTALL.md#sin-systemd-void-artix-gentoo).
 
 Comprobar si está corriendo:
 
@@ -124,7 +125,7 @@ cat "${XDG_RUNTIME_DIR:-$HOME/.local/state/display00/run}"/display00d.pid; pgrep
 grep -A2 ">>> display00d" ~/.config/hypr/monitors.conf ~/.config/hypr/monitors.lua 2>/dev/null
 ```
 
-Con systemd, si `systemctl --user status display00d` falla con "unit not found", instala con un paquete o activa una función en la app (crea la unidad). Si da "No se encuentra display00d", comprueba que el binario está en `/usr/bin`, `/usr/local/bin`, junto a `display00` o en el `PATH` (o define `DISPLAY00D=/ruta/display00d`).
+Con systemd, si `systemctl --user status display00d` falla con "unit not found", instala con un paquete o abre la app: al arrancar crea la unidad y activa el servicio. Si Ajustes → Acerca de → Servicio dice "parado: No se encuentra display00d…", comprueba que el binario está en `/usr/bin`, `/usr/local/bin`, junto a `display00` o en el `PATH` (o define `DISPLAY00D=/ruta/display00d`).
 
 El daemon espera a Hyprland si todavía no está en marcha y se reconecta si Hyprland se reinicia.
 
@@ -134,7 +135,7 @@ En Debian/Ubuntu, `apt remove display00` puede avisar de que el directorio `/usr
 
 ## Un monitor se configura mal al conectarlo
 
-Display00 recuerda lo último que **confirmaste** para ese monitor. Para empezar de cero, en **Ajustes → Monitores recordados** pulsa **Olvidar**. También puedes desactivar la autoconfiguración en Ajustes → Automatización. Los datos están en `~/.config/display00/monitors.json`.
+Display00 recuerda lo último que **confirmaste** para ese monitor. Para empezar de cero, en **Ajustes → Pantallas → Monitores recordados** pulsa **Olvidar**. También puedes desactivar la autoconfiguración en **Ajustes → Pantallas → Autoconfiguración**. Los datos están en `~/.config/display00/monitors.json`.
 
 - **Hub MST o dock con poco ancho de banda:** si con varios monitores Hyprland no acepta el modo pedido (p. ej. baja a 60 Hz), se recuerda así **solo para esa combinación**; conectado solo o en otro sitio, el monitor vuelve a su mejor modo.
 - **Dos monitores idénticos:** se distinguen por el número de serie de su EDID, aunque los cambies de puerto. Si el EDID no trae número de serie (o es el mismo en los dos), se distinguen por el puerto: intercambiarlos de puerto intercambia sus ajustes.
@@ -146,7 +147,7 @@ Al desconectar un monitor, Hyprland lleva sus espacios de trabajo a otra pantall
 
 ## Las actualizaciones automáticas no funcionan
 
-Solo se instalan versiones firmadas; una release sin firma válida se ignora. Comprueba el interruptor **Ajustes → Actualizaciones** y, con `.deb`/`.rpm`, el temporizador:
+Solo se instalan versiones firmadas; una release sin firma válida se ignora. Comprueba el interruptor **Ajustes → Actualizaciones → Actualizar automáticamente** (ahí aparece también el error de la última comprobación) y, con `.deb`/`.rpm`/AUR/`install.sh --system`, el temporizador:
 
 ```sh
 systemctl status display00-update.timer
@@ -154,7 +155,7 @@ sudo systemctl start display00-update.service   # forzar una comprobación
 journalctl -u display00-update.service -n 50 --no-pager
 ```
 
-Con AppImage e `install.sh` el propio servicio se actualiza: mira `journalctl --user -u display00d -f`. Detalles en [INSTALL.md](INSTALL.md#actualizaciones-automáticas).
+Con AppImage, `install.sh` de usuario y Nix el propio servicio se actualiza: mira `journalctl --user -u display00d -f`. Detalles en [INSTALL.md](INSTALL.md#actualizaciones-automáticas).
 
 ## Reportar errores
 

@@ -9,14 +9,17 @@ export const CATEGORY_LABEL: Record<ThemeCategory, string> = {
   juegos: "Juegos",
 };
 
-export const COLOR_TOKENS: readonly string[] = [
+export const COLOR_TOKENS = [
   "accent", "accent-2", "accent-fg", "accent-hover", "accent-ring", "accent-soft", "active", "backdrop",
   "bg", "bg-canvas", "border", "border-strong", "brand-1", "brand-2", "canvas-glow", "code-bg",
   "danger", "danger-border", "danger-soft", "divider", "focus-ring", "grid", "hover", "mirror-bg",
   "monitor-bg", "monitor-border", "monitor-gloss", "muted", "shadow-sm", "shadow-md",
   "shadow-lg", "success", "success-soft", "surface", "surface-2", "surface-3", "text",
   "text-2", "thumb", "track", "warning", "warning-border", "warning-soft",
-];
+] as const;
+
+/** Nombre de un token de color: un tema al que le falte uno no compila. */
+export type ColorToken = (typeof COLOR_TOKENS)[number];
 
 export interface ThemeDef {
   id: string;
@@ -24,12 +27,12 @@ export interface ThemeDef {
   description: string;
   category: ThemeCategory;
   scheme: "dark" | "light";
-  tokens: Record<string, string>;
+  tokens: Record<ColorToken, string>;
   decor?: string;
 }
 
-export const DEFAULT_DARK = "grafito";
-export const DEFAULT_LIGHT = "claro";
+export const DEFAULT_DARK: ThemeId = "grafito";
+export const DEFAULT_LIGHT: ThemeId = "claro";
 
 /* ------------------------------------------------------------- Contraste */
 
@@ -90,7 +93,7 @@ interface Palette {
 }
 
 /** Deriva el conjunto completo de tokens a partir de una paleta corta. */
-function build(scheme: "dark" | "light", p: Palette, o: Record<string, string> = {}): Record<string, string> {
+function build(scheme: "dark" | "light", p: Palette, o: Partial<Record<ColorToken, string>> = {}): Record<ColorToken, string> {
   const dark = scheme === "dark";
   const ink = dark ? "#ffffff" : "#0f172a";
   const sh = dark ? "0, 0, 0" : "15, 23, 42";
@@ -125,7 +128,7 @@ function build(scheme: "dark" | "light", p: Palette, o: Record<string, string> =
   };
 }
 
-const MEDIANOCHE: Record<string, string> = {
+const MEDIANOCHE: Record<ColorToken, string> = {
   "bg": "#0d0f13", "bg-canvas": "#0b0d11", "surface": "#14171c", "surface-2": "#1a1e25", "surface-3": "#21262f",
   "hover": "rgba(255, 255, 255, .05)", "active": "rgba(255, 255, 255, .08)",
   "border": "#232833", "border-strong": "#313847", "divider": "rgba(255, 255, 255, .06)",
@@ -146,7 +149,7 @@ const MEDIANOCHE: Record<string, string> = {
   "shadow-lg": "0 24px 60px rgba(0, 0, 0, .55)",
 };
 
-const CLARO: Record<string, string> = {
+const CLARO: Record<ColorToken, string> = {
   "bg": "#f4f5f8", "bg-canvas": "#eef0f4", "surface": "#ffffff", "surface-2": "#f6f7f9", "surface-3": "#eceef2",
   "hover": "rgba(15, 23, 42, .045)", "active": "rgba(15, 23, 42, .07)",
   "border": "#e2e5eb", "border-strong": "#cdd2db", "divider": "rgba(15, 23, 42, .07)",
@@ -174,7 +177,7 @@ const P = (
   success: string, warning: string, danger: string, brand1?: string, brand2?: string,
 ): Palette => ({ bg, canvas, surface, s2, s3, border, borderStrong, text, text2, muted, accent, accentHover, accentFg, success, warning, danger, brand1, brand2 });
 
-export const THEMES: readonly ThemeDef[] = [
+export const THEMES = [
   {
     id: "grafito", name: "Grafito", description: "Negro y grises neutros, sin tonos azules.", category: "clasicos", scheme: "dark",
     tokens: build("dark", P("#0b0b0b", "#080808", "#141414", "#1b1b1b", "#232323", "#262626", "#383838",
@@ -258,7 +261,14 @@ export const THEMES: readonly ThemeDef[] = [
       "#10243a", "#3a516b", "#576c84", "#1f6fd1", "#1659b0", "#ffffff", "#157337", "#9a5f06", "#cf2f2f", "#5aa9f0", "#9ad7ff"),
       { "accent-2": "#2375cf" }),
   },
-];
+] as const satisfies readonly ThemeDef[];
+
+/** Id de un tema del catálogo. */
+export type ThemeId = (typeof THEMES)[number]["id"];
+
+export function isThemeId(id: string): id is ThemeId {
+  return THEMES.some((t) => t.id === id);
+}
 
 export function getTheme(id: string): ThemeDef | undefined {
   return THEMES.find((t) => t.id === id);

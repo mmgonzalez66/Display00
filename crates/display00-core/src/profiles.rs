@@ -8,9 +8,11 @@
 //!
 //! Al cambiar el conjunto de monitores conectados:
 //! 1. Si esa combinación ya tiene perfil, se restaura tal cual.
-//! 2. Si no, cada monitor conocido recupera su configuración, cada monitor nuevo recibe
-//!    la máxima resolución con la máxima tasa de refresco, y los que no estaban antes se
-//!    colocan a la derecha. El resultado se guarda como perfil de esa combinación.
+//! 2. Si no, cada monitor conocido recupera su configuración y cada monitor nuevo recibe
+//!    la máxima resolución con la máxima tasa de refresco. Los que no estaban antes
+//!    vuelven a su última posición si está libre y, si no, se colocan a la derecha; al
+//!    final se cierran los huecos horizontales (ver `close_gaps`). El resultado se guarda
+//!    como perfil de esa combinación.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -21,6 +23,64 @@ use serde::{Deserialize, Serialize};
 use crate::clamshell;
 use crate::config;
 use crate::monitor::Monitor;
+
+/// Identificador estable de un monitor, sacado de su EDID: la descripción (fabricante,
+/// modelo y nº de serie) o, en gemelos sin nº de serie, la descripción con el nº de serie
+/// del EDID o el puerto (ver [`physical`]). No es el conector (`DP-1`, que cambia al
+/// enchufarlo en otro puerto): los dos son texto y confundirlos no debe compilar. En el
+/// JSON es una cadena sin más.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct MonitorId(String);
+
+impl MonitorId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<String> for MonitorId {
+    fn from(s: String) -> Self {
+        Self(s)
+    }
+}
+
+impl From<&str> for MonitorId {
+    fn from(s: &str) -> Self {
+        Self(s.to_string())
+    }
+}
+
+/// Para buscar en los mapas de [`Db`] con un `&str`.
+impl std::borrow::Borrow<str> for MonitorId {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for MonitorId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl PartialEq<str> for MonitorId {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for MonitorId {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl PartialEq<String> for MonitorId {
+    fn eq(&self, other: &String) -> bool {
+        &self.0 == other
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,7 +114,7 @@ impl MonitorConf {
 
     fn apply_to(&self, m: &mut Monitor) {
         // Valores imposibles (fichero editado o corrupto): se conserva lo que hay en vivo.
-        let refresh_ok = self.refresh.is_finite() && self.refresh > 0.0;
+        let refresh_ok = Monitor::refresh_ok(self.refresh);
         // Modeline HDMI ya en uso (~59,93 Hz, ver `modes`): si lo recordado es el mismo modo
         // (incluido el nominal, 60, que guardaban las versiones anteriores), se conserva.
         let live = (m.width, m.height, m.refresh_rate);
@@ -84,10 +144,10 @@ impl MonitorConf {
         {
             m.refresh_rate = live.2;
         }
-        if self.scale.is_finite() && self.scale > 0.0 {
+        if Monitor::scale_ok(self.scale) {
             m.scale = self.scale;
         }
-        if self.transform <= 7 {
+        if Monitor::transform_ok(self.transform) {
             m.transform = self.transform;
         }
         m.vrr = self.vrr;
@@ -100,9 +160,10 @@ pub struct Placement {
     pub x: i32,
     pub y: i32,
     pub enabled: bool,
-    /// Pantalla que duplica (identificador EDID del origen), si es un espejo.
+    /// Pantalla que duplica (identificador EDID del origen, no su conector), si es un
+    /// espejo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mirror: Option<String>,
+    pub mirror: Option<MonitorId>,
     #[serde(flatten)]
     pub conf: MonitorConf,
 }
@@ -116,16 +177,16 @@ pub struct Position {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Db {
-    /// Configuración por monitor (clave: identificador EDID).
-    pub monitors: BTreeMap<String, MonitorConf>,
+    /// Configuración por monitor.
+    pub monitors: BTreeMap<MonitorId, MonitorConf>,
     /// Última posición de cada monitor, para combinaciones que aún no tienen disposición.
-    pub positions: BTreeMap<String, Position>,
+    pub positions: BTreeMap<MonitorId, Position>,
     /// Disposición por combinación (clave: identificadores ordenados, unidos por " + ").
-    pub profiles: BTreeMap<String, BTreeMap<String, Placement>>,
+    pub profiles: BTreeMap<String, BTreeMap<MonitorId, Placement>>,
     /// Monitores olvidados que el daemon no debe volver a aprender tal como están: se
     /// tratan como nuevos la próxima vez que se conecten (ver [`Db::forget`]).
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub forgotten: BTreeSet<String>,
+    pub forgotten: BTreeSet<MonitorId>,
 }
 
 fn tmp_path(p: &std::path::Path) -> PathBuf {
@@ -210,7 +271,8 @@ impl Db {
         let mut db = Db::default();
         if let Ok(src) = std::fs::read_to_string(config::target_file()) {
             for (output, conf, pos) in config::parse_lua_rules(&src) {
-                let id = output.strip_prefix("desc:").unwrap_or(&output).to_string();
+                // Regla por descripción: es el id; por conector, se recuerda con él.
+                let id = MonitorId::from(output.strip_prefix("desc:").unwrap_or(&output));
                 if let Some((x, y)) = pos {
                     db.positions.insert(id.clone(), Position { x, y });
                 }
@@ -266,23 +328,23 @@ impl Db {
     /// Cambia el identificador de un monitor en toda la memoria (perfiles incluidos).
     pub fn rename(&mut self, old: &str, new: &str) {
         if let Some(c) = self.monitors.remove(old) {
-            self.monitors.insert(new.to_string(), c);
+            self.monitors.insert(new.into(), c);
         }
         if let Some(p) = self.positions.remove(old) {
-            self.positions.insert(new.to_string(), p);
+            self.positions.insert(new.into(), p);
         }
         let profiles = std::mem::take(&mut self.profiles);
         for (k, mut profile) in profiles {
             if let Some(p) = profile.remove(old) {
-                profile.insert(new.to_string(), p);
+                profile.insert(new.into(), p);
             }
             for p in profile.values_mut() {
-                if p.mirror.as_deref() == Some(old) {
-                    p.mirror = Some(new.to_string());
+                if p.mirror.as_ref().is_some_and(|m| m == old) {
+                    p.mirror = Some(new.into());
                 }
             }
             let key = if profile.contains_key(new) {
-                let ids: Vec<&str> = profile.keys().map(String::as_str).collect();
+                let ids: Vec<&str> = profile.keys().map(MonitorId::as_str).collect();
                 ids.join(" + ") // BTreeMap: ya ordenados
             } else {
                 k
@@ -293,9 +355,10 @@ impl Db {
 
     /// Gemelos recordados por puerto (`desc @DP-1`, versiones anteriores) que ahora se
     /// identifican por su nº de serie: se renombran para no tratarlos como nuevos.
-    fn migrate_twins(&mut self, physical: &[(String, Monitor)]) {
+    fn migrate_twins(&mut self, physical: &[(MonitorId, Monitor)]) {
         for (id, m) in physical {
             if id
+                .as_str()
                 .rsplit_once(" #")
                 .is_none_or(|(base, _)| base != m.description)
             {
@@ -304,8 +367,8 @@ impl Db {
             let old = format!("{} @{}", m.description, m.name);
             let known =
                 |db: &Db, k: &str| db.monitors.contains_key(k) || db.positions.contains_key(k);
-            if !known(self, id) && known(self, &old) {
-                self.rename(&old, id);
+            if !known(self, id.as_str()) && known(self, &old) {
+                self.rename(&old, id.as_str());
             }
         }
     }
@@ -318,13 +381,13 @@ impl Db {
         self.monitors.remove(id);
         self.positions.remove(id);
         self.profiles.retain(|_, p| !p.contains_key(id));
-        self.forgotten.insert(id.to_string());
+        self.forgotten.insert(id.into());
     }
 }
 
 /// Monitores físicos con su identificador único y su estado "efectivo" (si el modo tapa
 /// tiene la interna desactivada, se usa su configuración real).
-pub fn physical(monitors: &[Monitor]) -> Vec<(String, Monitor)> {
+pub fn physical(monitors: &[Monitor]) -> Vec<(MonitorId, Monitor)> {
     physical_with(monitors, |m| crate::monitor::edid_serial(&m.name))
 }
 
@@ -332,7 +395,7 @@ pub fn physical(monitors: &[Monitor]) -> Vec<(String, Monitor)> {
 fn physical_with(
     monitors: &[Monitor],
     serial_of: impl Fn(&Monitor) -> Option<u32>,
-) -> Vec<(String, Monitor)> {
+) -> Vec<(MonitorId, Monitor)> {
     let list: Vec<&Monitor> = monitors.iter().filter(|m| !m.is_virtual()).collect();
     let twins = |m: &Monitor| -> Vec<&Monitor> {
         list.iter()
@@ -365,12 +428,12 @@ fn physical_with(
             } else {
                 base
             };
-            (id, clamshell::effective(m))
+            (MonitorId(id), clamshell::effective(m))
         })
         .collect()
 }
 
-pub fn key(physical: &[(String, Monitor)]) -> String {
+pub fn key(physical: &[(MonitorId, Monitor)]) -> String {
     let mut ids: Vec<&str> = physical.iter().map(|(id, _)| id.as_str()).collect();
     ids.sort_unstable();
     ids.join(" + ")
@@ -527,7 +590,7 @@ pub struct Plan {
     /// Estado deseado de cada monitor físico.
     pub desired: Vec<Monitor>,
     /// Monitores que se han configurado por primera vez.
-    pub new_monitors: Vec<String>,
+    pub new_monitors: Vec<MonitorId>,
     /// Si se ha restaurado un perfil existente.
     pub from_profile: bool,
 }
@@ -535,7 +598,7 @@ pub struct Plan {
 /// Calcula el estado deseado para los monitores conectados y actualiza la base de datos.
 /// `previous` son los identificadores conectados antes del cambio (cuyas posiciones se
 /// respetan al componer una combinación nueva).
-pub fn plan(db: &mut Db, monitors: &[Monitor], previous: Option<&[String]>) -> Plan {
+pub fn plan(db: &mut Db, monitors: &[Monitor], previous: Option<&[MonitorId]>) -> Plan {
     let physical = physical(monitors);
     db.migrate_twins(&physical);
     let k = key(&physical);
@@ -569,7 +632,7 @@ pub fn plan(db: &mut Db, monitors: &[Monitor], previous: Option<&[String]>) -> P
     }
 
     // Combinación nueva: componer.
-    let mut desired: Vec<(String, Monitor, bool)> = Vec::new(); // (id, monitor, colocar)
+    let mut desired: Vec<(MonitorId, Monitor, bool)> = Vec::new(); // (id, monitor, colocar)
     let mut new_monitors = Vec::new();
     // Olvidados que no se han desconectado: se dejan como están (no se tratan como nuevos:
     // no se han reconectado). Sin estado previo (recarga de Hyprland, daemon reiniciado) la
@@ -689,7 +752,10 @@ pub fn placement_close(a: &Placement, b: &Placement) -> bool {
             || (a.x == b.x && a.y == b.y && a.mirror == b.mirror && conf_close(&a.conf, &b.conf)))
 }
 
-pub fn profile_close(a: &BTreeMap<String, Placement>, b: &BTreeMap<String, Placement>) -> bool {
+pub fn profile_close(
+    a: &BTreeMap<MonitorId, Placement>,
+    b: &BTreeMap<MonitorId, Placement>,
+) -> bool {
     a.len() == b.len()
         && a.iter()
             .all(|(id, p)| b.get(id).is_some_and(|q| placement_close(p, q)))
@@ -841,8 +907,8 @@ mod tests {
         ext.mirror = Some("eDP-1".into());
         db.remember(&[laptop(0), ext.clone()]);
         assert_eq!(
-            db.profiles["Ext + Lenovo"]["Ext"].mirror.as_deref(),
-            Some("Lenovo")
+            db.profiles["Ext + Lenovo"]["Ext"].mirror,
+            Some("Lenovo".into())
         );
         // Mismo monitor, ahora en otro puerto y sin espejo: el perfil lo restaura.
         let mut moved = ext;
@@ -851,11 +917,31 @@ mod tests {
         assert_eq!(plan.desired[1].mirror.as_deref(), Some("eDP-1"));
     }
 
+    /// `MonitorId` es solo un tipo en Rust: `monitors.json` sigue usando cadenas.
+    #[test]
+    fn el_json_de_la_memoria_usa_cadenas_como_antes() {
+        let mut db = Db::default();
+        let mut ext = mon("HDMI-A-1", "Ext", 1920, 1080, 60.0, 0, FAST);
+        ext.mirror = Some("eDP-1".into());
+        db.remember(&[laptop(0), ext]);
+        db.forget("Viejo");
+        let json = serde_json::to_value(&db).unwrap();
+        assert_eq!(json["profiles"]["Ext + Lenovo"]["Ext"]["mirror"], "Lenovo");
+        assert_eq!(
+            json["positions"]["Lenovo"],
+            serde_json::json!({"x": 0, "y": 0})
+        );
+        assert_eq!(json["monitors"]["Ext"]["width"], 1920);
+        assert_eq!(json["forgotten"], serde_json::json!(["Viejo"]));
+        let back: Db = serde_json::from_value(json).unwrap();
+        assert_eq!(back.profiles, db.profiles);
+    }
+
     #[test]
     fn identicos_sin_serie_se_distinguen_por_puerto() {
         let a = mon("DP-1", "Same", 1920, 1080, 60.0, 0, &[]);
         let b = mon("DP-2", "Same", 1920, 1080, 60.0, 1920, &[]);
-        let ids: Vec<String> = physical(&[a, b]).into_iter().map(|(id, _)| id).collect();
+        let ids: Vec<MonitorId> = physical(&[a, b]).into_iter().map(|(id, _)| id).collect();
         assert_eq!(ids, vec!["Same @DP-1", "Same @DP-2"]);
     }
 
@@ -864,7 +950,7 @@ mod tests {
         let a = mon("DP-1", "Same", 1920, 1080, 60.0, 0, &[]);
         let b = mon("DP-2", "Same", 1920, 1080, 60.0, 1920, &[]);
         let serial = |m: &Monitor| Some(if m.name == "DP-1" { 0xA } else { 0xB });
-        let ids: Vec<String> = physical_with(&[a.clone(), b.clone()], serial)
+        let ids: Vec<MonitorId> = physical_with(&[a.clone(), b.clone()], serial)
             .into_iter()
             .map(|(id, _)| id)
             .collect();
@@ -877,7 +963,7 @@ mod tests {
         });
         assert_eq!(swapped[0].0, "Same #0000000A");
         // Serie repetida o ausente: el puerto.
-        let ids: Vec<String> = physical_with(&[a.clone(), b.clone()], |_| Some(7))
+        let ids: Vec<MonitorId> = physical_with(&[a.clone(), b.clone()], |_| Some(7))
             .into_iter()
             .map(|(id, _)| id)
             .collect();
@@ -892,10 +978,7 @@ mod tests {
         assert!(db.monitors.contains_key("Same #0000000A"));
         assert!(!db.monitors.contains_key("Same @DP-1"));
         let p = &db.profiles["Lenovo + Same #0000000A + Same #0000000B"];
-        assert_eq!(
-            p["Same #0000000B"].mirror.as_deref(),
-            Some("Same #0000000A")
-        );
+        assert_eq!(p["Same #0000000B"].mirror, Some("Same #0000000A".into()));
         assert_eq!(db.profiles.len(), 1);
     }
 
@@ -1126,7 +1209,7 @@ const SYNC_DEBOUNCE: Duration = Duration::from_secs(3);
 /// Display00. Nunca pisa lo que el usuario esté probando desde la app.
 #[derive(Default)]
 pub struct AutoConfig {
-    last: Option<Vec<String>>,
+    last: Option<Vec<MonitorId>>,
     unmirrored: Vec<String>,
     settle_until: Option<Instant>,
     /// Estado en vivo distinto del recordado: (desde cuándo, huella).
@@ -1142,18 +1225,18 @@ pub struct AutoConfig {
     /// Si Hyprland pone otro modo (límite de ancho de banda de un hub MST o un dock, de
     /// esa combinación), se aprende para la combinación pero no para el monitor: solo o
     /// en otro sitio podría usar el modo bueno.
-    unconfirmed: HashMap<String, MonitorConf>,
+    unconfirmed: HashMap<MonitorId, MonitorConf>,
     /// Monitor (id) en el que vivía cada espacio de trabajo (por nombre) mientras había
     /// varias pantallas activas; al volver a activarse ese monitor se le devuelven.
-    ws_home: HashMap<String, String>,
+    ws_home: HashMap<String, MonitorId>,
     /// Monitores activos (encendidos y sin duplicar) en el último ciclo estable.
-    ws_active: Option<BTreeSet<String>>,
+    ws_active: Option<BTreeSet<MonitorId>>,
     /// Último error al guardar lo aprendido (para no repetirlo en el registro).
     learn_error: Option<String>,
 }
 
 /// Rehace la memoria por monitor de `ids` como estaba en `old` (o la quita si no había).
-fn keep_monitor_memory(db: &mut Db, old: &BTreeMap<String, MonitorConf>, ids: &[String]) {
+fn keep_monitor_memory(db: &mut Db, old: &BTreeMap<MonitorId, MonitorConf>, ids: &[MonitorId]) {
     for id in ids {
         match old.get(id) {
             Some(c) => {
@@ -1398,7 +1481,7 @@ impl AutoConfig {
             return;
         };
         let phys = physical(&monitors);
-        let mut ids: Vec<String> = phys.iter().map(|(id, _)| id.clone()).collect();
+        let mut ids: Vec<MonitorId> = phys.iter().map(|(id, _)| id.clone()).collect();
         ids.sort_unstable();
         if &ids == last {
             self.track_workspaces(hypr, &monitors, &phys);
@@ -1413,9 +1496,9 @@ impl AutoConfig {
         &mut self,
         hypr: &crate::ipc::Hyprland,
         live: &[Monitor],
-        phys: &[(String, Monitor)],
+        phys: &[(MonitorId, Monitor)],
     ) {
-        let active: BTreeSet<String> = phys
+        let active: BTreeSet<MonitorId> = phys
             .iter()
             .filter(|(_, m)| {
                 live.iter()
@@ -1424,7 +1507,7 @@ impl AutoConfig {
             })
             .map(|(id, _)| id.clone())
             .collect();
-        let gained: Vec<String> = match &self.ws_active {
+        let gained: Vec<MonitorId> = match &self.ws_active {
             Some(before) => active.difference(before).cloned().collect(),
             None => vec![],
         };
@@ -1507,7 +1590,7 @@ impl AutoConfig {
         }
         let monitors = hypr.monitors()?;
         let phys = physical(&monitors);
-        let mut ids: Vec<String> = phys.iter().map(|(id, _)| id.clone()).collect();
+        let mut ids: Vec<MonitorId> = phys.iter().map(|(id, _)| id.clone()).collect();
         ids.sort_unstable();
         if self.last.as_ref() == Some(&ids) {
             self.learn(&monitors, skip_internal);
@@ -1604,7 +1687,7 @@ impl AutoConfig {
                 let old = db.monitors.clone();
                 db.remember(&monitors);
                 // Lo rechazado vale para esta combinación, no para cada monitor.
-                let ids: Vec<String> = real
+                let ids: Vec<MonitorId> = real
                     .iter()
                     .filter(|(_, m)| to_apply.iter().any(|d| d.name == m.name))
                     .map(|(id, _)| id.clone())

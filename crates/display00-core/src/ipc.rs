@@ -28,6 +28,20 @@ pub enum Flavor {
     Classic,
 }
 
+/// Resultado de `hyprctl eval` según su salida (ya recortada): Hyprland termina bien
+/// aunque el código falle, y las versiones sin `eval` responden con un aviso
+/// («unknown request», «invalid...»).
+fn eval_outcome(out: String) -> Result<(), String> {
+    let low = out.to_lowercase();
+    if ["error", "unknown", "invalid"]
+        .iter()
+        .any(|p| low.starts_with(p))
+    {
+        return Err(out);
+    }
+    Ok(())
+}
+
 /// Lua si existe `config_dir/hyprland.lua` (solo comprueba el sistema de ficheros).
 pub fn detect_flavor(config_dir: &Path) -> Flavor {
     if config_dir.join("hyprland.lua").exists() {
@@ -246,6 +260,31 @@ impl Hyprland {
         )
     }
 
+    /// La instancia `signature` de la carpeta `base` (p. ej. `$XDG_RUNTIME_DIR/hypr`), sin
+    /// buscar en ninguna otra: para quien sabe dónde está, como los tests con un Hyprland
+    /// simulado (no deben acabar nunca en la sesión real). Como en `discover`, solo vale si
+    /// es del propio usuario y acepta conexiones.
+    pub fn at(base: &Path, signature: &str) -> Result<Self, String> {
+        let h = Self {
+            dir: base.join(signature),
+            signature: signature.to_string(),
+            flavor: Arc::default(),
+        };
+        if h.usable(unsafe_uid()) {
+            Ok(h)
+        } else {
+            Err(format!(
+                "No hay ninguna instancia de Hyprland en {}",
+                h.dir.display()
+            ))
+        }
+    }
+
+    /// ¿Es del usuario `uid` (carpeta y socket, sin enlaces) y acepta conexiones?
+    fn usable(&self, uid: u32) -> bool {
+        owned_by(&self.dir, uid) && owned_by(&self.dir.join(".socket.sock"), uid) && self.alive()
+    }
+
     /// Como [`discover`](Self::discover), con las carpetas, la firma y el uid propio dados.
     /// Las carpetas se recorren por orden de preferencia (dentro de cada una, la instancia
     /// más reciente primero) y solo valen instancias del propio usuario: una carpeta
@@ -256,9 +295,7 @@ impl Hyprland {
             signature,
             flavor: Arc::default(),
         };
-        let usable = |h: &Self| {
-            owned_by(&h.dir, uid) && owned_by(&h.dir.join(".socket.sock"), uid) && h.alive()
-        };
+        let usable = |h: &Self| h.usable(uid);
         if let Some(sig) = sig {
             for base in dirs {
                 let h = make(base.join(&sig), sig.clone());
@@ -296,8 +333,10 @@ impl Hyprland {
             .map(str::to_owned)
     }
 
-    /// Dialecto a usar (se calcula una vez): Lua si hay `hyprland.lua` y la versión en
-    /// ejecución lo soporta; en cualquier otro caso, clásico.
+    /// Dialecto a usar: Lua si hay `hyprland.lua` y la versión en ejecución lo soporta, y
+    /// clásico sin `hyprland.lua` o con una versión anterior a la 0.55. Se calcula una vez,
+    /// salvo con una versión desconocida (Hyprland sin responder): entonces se usa Lua sin
+    /// fijarlo y se vuelve a preguntar la próxima vez.
     pub fn flavor(&self) -> Flavor {
         if let Some(f) = self.flavor.get() {
             return *f;
@@ -395,16 +434,7 @@ impl Hyprland {
 
     /// Ejecuta código Lua en Hyprland (`hyprctl eval`).
     pub fn eval(&self, lua: &str) -> Result<(), String> {
-        let out = self.hyprctl(&["eval", lua])?;
-        let low = out.to_lowercase();
-        // Versiones sin `eval` responden con un aviso ("unknown request", "invalid...").
-        if ["error", "unknown", "invalid"]
-            .iter()
-            .any(|p| low.starts_with(p))
-        {
-            return Err(out);
-        }
-        Ok(())
+        eval_outcome(self.hyprctl(&["eval", lua])?)
     }
 
     /// Aplica reglas de monitor con el dialecto de esta instancia.
@@ -527,6 +557,21 @@ fn parse_locked(json: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `hyprctl eval` acaba con éxito aunque el Lua falle: el error está en la salida.
+    #[test]
+    fn eval_no_da_por_buena_una_respuesta_de_error() {
+        assert_eq!(eval_outcome("ok".into()), Ok(()));
+        assert_eq!(eval_outcome(String::new()), Ok(()));
+        for out in [
+            "error: [string \"hl.monitor({\"]:1: unexpected symbol near <eof>",
+            "Error: hl.monitor: output is required",
+            "unknown request",
+            "Invalid dispatcher",
+        ] {
+            assert_eq!(eval_outcome(out.into()), Err(out.to_string()), "{out}");
+        }
+    }
 
     #[test]
     fn estado_del_bloqueo() {

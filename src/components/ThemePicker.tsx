@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CATEGORY_LABEL, THEMES, themeVars, type ThemeCategory, type ThemeDef } from "../lib/themes";
 import type { ThemeChoice } from "../lib/theme";
 import { IconAuto } from "./icons";
@@ -6,15 +6,23 @@ import "./themepicker.css";
 
 const CATEGORIES = Object.keys(CATEGORY_LABEL) as ThemeCategory[];
 
+/* Los temas son datos fijos: sus variables, muestras y grupos se calculan una vez. */
+const VARS = new Map<string, React.CSSProperties>(THEMES.map((t) => [t.id, themeVars(t) as React.CSSProperties]));
+const SWATCHES = new Map(THEMES.map((t) => [t.id, [t.tokens.bg, t.tokens.surface, t.tokens.accent, t.tokens["brand-1"]]]));
+const BY_CATEGORY = CATEGORIES.map((c) => [c, THEMES.filter((t) => t.category === c)] as const);
+/** Vista previa de «Sistema»: los temas por defecto oscuro y claro. */
+const SYSTEM_DARK = THEMES.find((t) => t.scheme === "dark");
+const SYSTEM_LIGHT = THEMES.find((t) => t.scheme === "light");
+
 const IconCheck = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="m5 12 5 5L20 7" />
   </svg>
 );
 
-function Mock({ def }: { def?: ThemeDef }) {
+const Mock = memo(function Mock({ def }: { def?: ThemeDef }) {
   return (
-    <div className="tp-mock" style={def ? (themeVars(def) as React.CSSProperties) : undefined} aria-hidden="true">
+    <div className="tp-mock" style={def ? VARS.get(def.id) : undefined} aria-hidden="true">
       <div className="tp-mock-top">
         <i className="tp-dot" />
         <i className="tp-bar" />
@@ -33,37 +41,39 @@ function Mock({ def }: { def?: ThemeDef }) {
       </div>
     </div>
   );
-}
+});
 
-/** Vista previa del modo "Sistema": mitad oscura, mitad clara (usa los temas por defecto). */
-function SystemMock({ dark, light }: { dark?: ThemeDef; light?: ThemeDef }) {
-  return (
-    <div className="tp-split">
-      <Mock def={dark} />
-      <Mock def={light} />
-    </div>
-  );
-}
-
-function Card({
+/** Tarjeta de un tema (o de «Sistema», sin `def`). Memorizada: al elegir un tema solo se
+ *  repintan las dos que cambian (`onSelect` es estable). */
+const Card = memo(function Card({
+  id,
+  def,
   selected,
-  onClick,
+  onSelect,
   name,
   description,
   badge,
-  children,
 }: {
+  id: ThemeChoice;
+  def?: ThemeDef;
   selected: boolean;
-  onClick: () => void;
+  onSelect: (t: ThemeChoice) => void;
   name: string;
   description: string;
   badge: string;
-  children: React.ReactNode;
 }) {
   return (
-    <button type="button" className={`tp-card ${selected ? "selected" : ""}`} aria-pressed={selected} onClick={onClick}>
+    <button type="button" className={`tp-card ${selected ? "selected" : ""}`} aria-pressed={selected} onClick={() => onSelect(id)}>
       <div className="tp-preview">
-        {children}
+        {def ? (
+          <Mock def={def} />
+        ) : (
+          // «Sistema»: mitad oscura, mitad clara.
+          <div className="tp-split">
+            <Mock def={SYSTEM_DARK} />
+            <Mock def={SYSTEM_LIGHT} />
+          </div>
+        )}
         {selected && (
           <span className="tp-check">
             <IconCheck />
@@ -79,13 +89,11 @@ function Card({
       </div>
     </button>
   );
-}
+});
 
-export function ThemeGallery({ value, onChange }: { value: ThemeChoice; onChange: (t: ThemeChoice) => void }) {
+export const ThemeGallery = memo(function ThemeGallery({ value, onChange }: { value: ThemeChoice; onChange: (t: ThemeChoice) => void }) {
   const [cat, setCat] = useState<ThemeCategory | "todos">("todos");
   const shown = useMemo(() => THEMES.filter((t) => cat === "todos" || t.category === cat), [cat]);
-  const dark = THEMES.find((t) => t.scheme === "dark");
-  const light = THEMES.find((t) => t.scheme === "light");
 
   return (
     <div className="tp">
@@ -105,31 +113,30 @@ export function ThemeGallery({ value, onChange }: { value: ThemeChoice; onChange
       <div className="tp-grid">
         {cat === "todos" && (
           <Card
+            id="system"
             selected={value === "system"}
-            onClick={() => onChange("system")}
+            onSelect={onChange}
             name="Sistema"
             description="Sigue al escritorio (claro u oscuro)."
             badge="Auto"
-          >
-            <SystemMock dark={dark} light={light} />
-          </Card>
+          />
         )}
         {shown.map((t) => (
           <Card
             key={t.id}
+            id={t.id}
+            def={t}
             selected={value === t.id}
-            onClick={() => onChange(t.id)}
+            onSelect={onChange}
             name={t.name}
             description={t.description}
             badge={t.scheme === "dark" ? "Oscuro" : "Claro"}
-          >
-            <Mock def={t} />
-          </Card>
+          />
         ))}
       </div>
     </div>
   );
-}
+});
 
 interface QuickProps {
   value: ThemeChoice;
@@ -186,11 +193,6 @@ export function ThemeQuickMenu({ value, onChange, onMore, onClose, anchor }: Qui
     };
   }, [anchor]);
 
-  const swatch = (def: ThemeDef) => {
-    const v = themeVars(def);
-    return [v["--bg"], v["--surface"], v["--accent"], v["--brand-1"] ?? v["--accent"]];
-  };
-
   return (
     <div ref={ref} className="tq" style={{ top: pos.top, right: pos.right }} role="menu" aria-label="Tema">
       <button
@@ -208,8 +210,7 @@ export function ThemeQuickMenu({ value, onChange, onMore, onClose, anchor }: Qui
         {value === "system" && <IconCheck />}
       </button>
       <div className="tq-scroll">
-        {CATEGORIES.map((c) => {
-          const list = THEMES.filter((t) => t.category === c);
+        {BY_CATEGORY.map(([c, list]) => {
           if (list.length === 0) return null;
           return (
             <div key={c} role="group" aria-label={CATEGORY_LABEL[c]}>
@@ -228,7 +229,7 @@ export function ThemeQuickMenu({ value, onChange, onMore, onClose, anchor }: Qui
                   }}
                 >
                   <span className="tq-sw">
-                    {swatch(t).map((col, i) => (
+                    {SWATCHES.get(t.id)?.map((col, i) => (
                       <i key={i} style={{ background: col }} />
                     ))}
                   </span>

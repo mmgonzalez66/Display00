@@ -17,8 +17,8 @@ export interface Monitor {
   dpmsStatus: boolean;
   vrr: boolean;
   availableModes: string[];
-  mirrorOf: string;
-  /** Pantalla que duplica (conector), o null si extiende el escritorio. */
+  /** Pantalla que duplica (conector), o null si extiende el escritorio. El backend envía
+   *  también `mirrorOf` (el valor crudo de Hyprland, ya traducido aquí): no se usa. */
   mirror: string | null;
 }
 
@@ -98,11 +98,12 @@ export interface SystemInfo {
   hyprlandVersion: string;
   include: IncludeInfo;
   lidAvailable: boolean;
-  serviceManager: "systemd" | "none";
-  serviceManaged: boolean;
+  /** managed: unidad de systemd de un paquete o NixOS; systemd: unidad de Display00; autostart: sin systemd. */
+  serviceMode: "managed" | "systemd" | "autostart";
   lockCommand: string;
-  hyprlandRunning?: boolean;
-  firstRun?: boolean;
+  hyprlandRunning: boolean;
+  /** No existe todavía el archivo de ajustes ni la memoria de monitores. */
+  firstRun: boolean;
   /** El daemon está en marcha. */
   daemonRunning?: boolean;
   /** Por qué no se pudo arrancar el daemon al abrir la app. */
@@ -123,7 +124,7 @@ export interface Conflict {
   kind: ConflictKind;
 }
 
-export interface TakeoverResult {
+export interface TakeoverReport {
   disabled: number;
   files: string[];
   backups: string[];
@@ -133,4 +134,9 @@ export interface TakeoverResult {
   autoConfigure: boolean;
   /** Lo que no se pudo completar después de tomar el control. */
   warning: string | null;
+}
+
+/** Respuesta de `apply_monitors`: segundos hasta que el cambio se revierte solo. */
+export interface ApplyStarted {
+  revertIn: number;
 }

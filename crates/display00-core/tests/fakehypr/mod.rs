@@ -1,14 +1,17 @@
 #![allow(dead_code)]
 //! Hyprland simulado para tests de integración: un socket de control falso
 //! (`j/monitors all`, `j/version`) y un `hyprctl` falso (en `PATH`) que solo registra sus
-//! argumentos. `Session::sync` aplica esas órdenes (dialecto clásico) al "mundo" simulado y
-//! anota si en algún instante no quedó ninguna pantalla con imagen.
+//! argumentos, o falla si se le pide (`Session::fail`). `Session::sync` aplica esas órdenes
+//! (dialecto clásico) al "mundo" simulado y anota si en algún instante no quedó ninguna
+//! pantalla con imagen. La tapa también es simulada (`Session::set_lid`), y `systemctl` y
+//! `loginctl` son de mentira: nada llega a la sesión real.
 //!
 //! Estado global del proceso (variables de entorno, socket): cada fichero de test que lo
 //! use es un proceso distinto, y dentro del fichero `session()` serializa los tests.
 
 use display00_core::Monitor;
 use display00_core::ipc::Workspace;
+use display00_core::lid::Lid;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -50,6 +53,10 @@ pub fn session() -> Session {
     }
     let _ = std::fs::remove_file(root.join("run/display00-pending"));
     let _ = std::fs::write(root.join("hyprctl.log"), "");
+    let _ = std::fs::remove_file(root.join("fail"));
+    let _ = std::fs::write(root.join("failed.log"), "");
+    // Portátil con la tapa abierta, salvo que el test diga otra cosa.
+    std::fs::write(root.join("lid"), "open").unwrap();
     std::fs::create_dir_all(root.join("config/hypr")).unwrap();
     std::fs::create_dir_all(root.join("config/display00")).unwrap();
     // Nunca bloquear la sesión real del que ejecuta los tests.
@@ -74,15 +81,40 @@ fn init() {
     let sockdir = root.join("run/hypr/fake");
     std::fs::create_dir_all(&sockdir).unwrap();
     std::fs::create_dir_all(root.join("bin")).unwrap();
-    let script = root.join("bin/hyprctl");
-    std::fs::write(
-        &script,
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$D00_FAKE_LOG\"\necho ok\n",
-    )
-    .unwrap();
-    {
+    // `fail` (ver `Session::fail`): la orden que contenga la 1.ª línea falla tantas veces
+    // como diga la 2.ª, sin aplicarse, y queda en `failed.log`.
+    let hyprctl = r#"#!/bin/sh
+f="$D00_FAKE_ROOT/fail"
+if [ -s "$f" ]; then
+    pat=$(sed -n 1p "$f"); n=$(sed -n 2p "$f")
+    case "$*" in
+    *"$pat"*)
+        if [ "$n" -gt 0 ]; then
+            printf '%s
+%s
+' "$pat" $((n - 1)) > "$f"
+            printf '%s
+' "$*" >> "$D00_FAKE_ROOT/failed.log"
+            echo "error: fallo simulado" >&2
+            exit 1
+        fi
+        ;;
+    esac
+fi
+printf '%s
+' "$*" >> "$D00_FAKE_LOG"
+echo ok
+"#;
+    let refuse = "#!/bin/sh\necho \"$0: no disponible en los tests\" >&2\nexit 1\n";
+    for (tool, script) in [
+        ("hyprctl", hyprctl),
+        ("systemctl", refuse),
+        ("loginctl", refuse),
+    ] {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let p = root.join("bin").join(tool);
+        std::fs::write(&p, script).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let path = format!(
         "{}:{}",
@@ -95,10 +127,15 @@ fn init() {
         std::env::set_var("HOME", &root);
         std::env::set_var("XDG_CONFIG_HOME", root.join("config"));
         std::env::set_var("XDG_STATE_HOME", root.join("state"));
+        std::env::set_var("XDG_DATA_HOME", root.join("data"));
+        std::env::set_var("XDG_CACHE_HOME", root.join("cache"));
         std::env::set_var("XDG_RUNTIME_DIR", root.join("run"));
         std::env::set_var("DISPLAY00_BACKUP_DIR", root.join("backups"));
+        std::env::set_var("DISPLAY00_LID_FILE", root.join("lid"));
         std::env::set_var("HYPRLAND_INSTANCE_SIGNATURE", "fake");
+        std::env::remove_var("WAYLAND_DISPLAY");
         std::env::set_var("D00_FAKE_LOG", root.join("hyprctl.log"));
+        std::env::set_var("D00_FAKE_ROOT", &root);
         std::env::set_var("PATH", path);
     }
     let listener = UnixListener::bind(sockdir.join(".socket.sock")).unwrap();
@@ -123,8 +160,11 @@ fn init() {
     *lock(&ROOT) = Some(root);
 }
 
+/// El Hyprland simulado, construido sobre su carpeta: nunca se busca en otras (como
+/// `/run/user/<uid>/hypr`), así que si el simulado falla no se acaba en la sesión real.
 pub fn hypr() -> display00_core::ipc::Hyprland {
-    display00_core::ipc::Hyprland::discover().expect("Hyprland falso no localizable")
+    display00_core::ipc::Hyprland::at(&root().join("run/hypr"), "fake")
+        .expect("Hyprland falso no localizable")
 }
 
 /// Rellena `id`/`mirrorOf` de forma coherente con el campo `mirror` (nombre del origen).
@@ -153,6 +193,30 @@ fn visible(list: &[Monitor]) -> bool {
 }
 
 impl Session {
+    /// Estado de la tapa que leerá `lid::state()` (`None`: equipo sin tapa).
+    pub fn set_lid(&self, lid: Option<Lid>) {
+        let text = match lid {
+            Some(Lid::Open) => "open",
+            Some(Lid::Closed) => "closed",
+            None => "",
+        };
+        std::fs::write(self.root.join("lid"), text).unwrap();
+    }
+
+    /// Las próximas `times` órdenes de `hyprctl` que contengan `pattern` fallan.
+    pub fn fail(&self, pattern: &str, times: u32) {
+        std::fs::write(self.root.join("fail"), format!("{pattern}\n{times}\n")).unwrap();
+    }
+
+    /// Órdenes de `hyprctl` que fallaron a propósito (ver [`Session::fail`]).
+    pub fn failed(&self) -> Vec<String> {
+        std::fs::read_to_string(self.root.join("failed.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect()
+    }
+
     pub fn set(&self, monitors: &[Monitor]) {
         let mut v = monitors.to_vec();
         normalize(&mut v);

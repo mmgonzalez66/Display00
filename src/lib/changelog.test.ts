@@ -1,6 +1,6 @@
 // Pruebas del registro de cambios: node --experimental-strip-types src/lib/changelog.test.ts
 import { readFileSync } from "node:fs";
-import { compareVersions, entriesSince, LAST_SEEN_KEY, markSeen, parseChangelog, whatsNewToShow } from "./changelog.ts";
+import { compareVersions, entriesSince, hasUnseenVersion, LAST_SEEN_KEY, markSeen, parseChangelog, whatsNewToShow } from "./changelog.ts";
 const eq = (a: unknown, b: unknown, msg: string) => {
   const ok = JSON.stringify(a) === JSON.stringify(b);
   console.log(ok ? "ok  " : "FAIL", msg, ok ? "" : `${JSON.stringify(a)} != ${JSON.stringify(b)}`);
@@ -44,7 +44,7 @@ eq(compareVersions("0.2.1", "0.3.0"), -1, "0.2.1 < 0.3.0");
 eq(compareVersions("x", "0.0.0"), 0, "basura = 0.0.0");
 
 const all = parseChangelog(readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8"));
-eq(all.map((e) => e.version), ["0.6.1", "0.6.0", "0.5.10", "0.5.9", "0.5.8", "0.5.7", "0.5.6", "0.5.5", "0.5.4", "0.5.3", "0.5.2", "0.5.1", "0.5.0", "0.4.9", "0.4.8", "0.4.7", "0.4.6", "0.4.5", "0.4.4", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.0", "0.2.1", "0.2.0", "0.1.0"], "CHANGELOG real: versiones");
+eq(all.map((e) => e.version), ["0.6.2", "0.6.1", "0.6.0", "0.5.10", "0.5.9", "0.5.8", "0.5.7", "0.5.6", "0.5.5", "0.5.4", "0.5.3", "0.5.2", "0.5.1", "0.5.0", "0.4.9", "0.4.8", "0.4.7", "0.4.6", "0.4.5", "0.4.4", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.0", "0.2.1", "0.2.0", "0.1.0"], "CHANGELOG real: versiones");
 eq(all.every((e) => e.date && e.sections.length > 0 && e.sections.every((s) => s.items.length > 0)), true, "CHANGELOG real: completo");
 
 eq(entriesSince(all, null, "0.4.0"), [], "sin lastSeen -> []");
@@ -62,3 +62,12 @@ markSeen(s2, "0.4.0");
 eq(whatsNewToShow(s2, all, "0.4.0", false), [], "ya visto -> nada");
 eq(whatsNewToShow(mem("0.5.0"), all, "0.4.0", false), [], "bajada de versión -> nada");
 eq(whatsNewToShow(mem("garbage"), all, "0.4.0", false).length, 5, "valor basura se trata como 0.0.0");
+
+// Antes de cargar CHANGELOG.md (va en un fragmento aparte): ¿hay una versión sin ver?
+const n1 = mem();
+eq(hasUnseenVersion(n1, "0.4.0"), false, "instalación nueva: no hay que cargar el historial");
+eq(n1.getItem(LAST_SEEN_KEY), "0.4.0", "instalación nueva: la marca vista, como whatsNewToShow");
+eq(hasUnseenVersion(mem("0.2.0"), "0.4.0"), true, "actualizada: hay que cargarlo");
+eq(hasUnseenVersion(mem("0.4.0"), "0.4.0"), false, "al día");
+eq(hasUnseenVersion(mem("0.5.0"), "0.4.0"), false, "bajada de versión");
+eq(hasUnseenVersion({ getItem: () => { throw new Error("sin almacenamiento"); }, setItem: () => {} }, "0.4.0"), false, "sin almacenamiento: nada");

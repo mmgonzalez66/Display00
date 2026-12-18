@@ -89,7 +89,6 @@ impl Monitor {
             .any(|p| self.name.starts_with(p))
     }
 
-    /// Salidas virtuales que Hyprland crea cuando no hay ninguna física.
     /// Salidas virtuales (headless, fallback, escritorio remoto...): no tienen conector
     /// físico en `/sys/class/drm`.
     pub fn is_virtual(&self) -> bool {
@@ -119,6 +118,45 @@ impl Monitor {
 
     pub fn mode(&self) -> String {
         format!("{}x{}@{:.2}", self.width, self.height, self.refresh_rate)
+    }
+
+    /// Escala que Hyprland acepta: finita y mayor que 0.
+    pub fn scale_ok(scale: f64) -> bool {
+        scale.is_finite() && scale > 0.0
+    }
+
+    /// Refresco que se puede pedir: finito y mayor que 0. Con 0 (o negativo) no se pide
+    /// ninguno: Hyprland elige el modo (`preferred`, ver `modes::output_mode`).
+    pub fn refresh_ok(hz: f64) -> bool {
+        hz.is_finite() && hz > 0.0
+    }
+
+    /// Rotación de Hyprland (`transform`): 0-7.
+    pub fn transform_ok(transform: u8) -> bool {
+        transform <= 7
+    }
+
+    /// Valores numéricos que irían a la regla de una pantalla activa: escala, rotación y
+    /// refresco (uno no finito saldría como `@inf` o `@NaN`). Son las mismas reglas que
+    /// usa el planificador al recuperar lo recordado ([`Self::scale_ok`]...).
+    pub fn check_numeric(&self) -> Result<(), String> {
+        if self.disabled {
+            return Ok(());
+        }
+        let name = &self.name;
+        if !Self::scale_ok(self.scale) {
+            return Err(format!("Escala no válida en {name}: {}", self.scale));
+        }
+        if !Self::transform_ok(self.transform) {
+            return Err(format!("Rotación no válida en {name}: {}", self.transform));
+        }
+        if !self.refresh_rate.is_finite() {
+            return Err(format!(
+                "Refresco no válido en {name}: {}",
+                self.refresh_rate
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -193,6 +231,38 @@ mod tests {
         assert_eq!(serial_from_edid(&edid[..100]), None);
         edid[0] = 1;
         assert_eq!(serial_from_edid(&edid), None);
+    }
+
+    fn active(scale: f64, transform: u8, hz: f64) -> Monitor {
+        let mut m: Monitor = serde_json::from_value(serde_json::json!({
+            "name": "DP-1", "width": 1920, "height": 1080, "refreshRate": 60.0
+        }))
+        .unwrap();
+        (m.scale, m.transform, m.refresh_rate) = (scale, transform, hz);
+        m
+    }
+
+    #[test]
+    fn comprobacion_numerica() {
+        assert_eq!(active(1.25, 7, 59.94).check_numeric(), Ok(()));
+        // Sin refresco (0): Hyprland elige el modo («preferred»).
+        assert_eq!(active(1.0, 0, 0.0).check_numeric(), Ok(()));
+        for bad in [
+            active(0.0, 0, 60.0),
+            active(-1.0, 0, 60.0),
+            active(f64::NAN, 0, 60.0),
+            active(f64::INFINITY, 0, 60.0),
+            active(1.0, 8, 60.0),
+            active(1.0, 0, f64::NAN),
+            active(1.0, 0, f64::INFINITY),
+        ] {
+            let e = bad.check_numeric().unwrap_err();
+            assert!(e.contains("DP-1"), "{e}");
+        }
+        // Una pantalla desactivada no lleva modo ni escala en la regla.
+        let mut off = active(f64::NAN, 9, f64::NAN);
+        off.disabled = true;
+        assert_eq!(off.check_numeric(), Ok(()));
     }
 
     #[test]

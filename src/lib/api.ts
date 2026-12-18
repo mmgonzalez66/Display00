@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ConfigPreview, Conflict, KnownMonitor, LidStatus, Monitor, Settings, SystemInfo, TakeoverResult, UpdateStatus } from "./types";
+import type { ApplyStarted, ConfigPreview, Conflict, KnownMonitor, LidStatus, Monitor, Settings, SystemInfo, TakeoverReport, UpdateStatus } from "./types";
 
 export const getMonitors = () => invoke<Monitor[]>("get_monitors");
 
@@ -17,7 +17,7 @@ export const saveSettings = (settings: Settings) =>
   invoke<Settings>("save_settings", { settings });
 
 export const applyMonitors = (monitors: Monitor[]) =>
-  invoke<{ revertIn: number }>("apply_monitors", { monitors });
+  invoke<ApplyStarted>("apply_monitors", { monitors });
 
 export const confirmApply = () => invoke<string>("confirm_apply");
 
@@ -30,15 +30,15 @@ export const knownMonitors = () => invoke<KnownMonitor[]>("known_monitors");
 
 export const forgetMonitor = (id: string) => invoke<void>("forget_monitor", { id });
 
-/** Información del sistema; null si el backend no la ofrece. */
-export const systemInfo = (): Promise<SystemInfo | null> =>
-  invoke<SystemInfo>("system_info").catch(() => null);
+/** Información del sistema. Falla con el error del backend: la caché compartida
+ *  (backendCache) conserva entonces lo último que se leyó bien. */
+export const systemInfo = () => invoke<SystemInfo>("system_info");
 
 export const addInclude = () => invoke<void>("add_include");
 
 export const scanConflicts = () => invoke<Conflict[]>("scan_conflicts");
 
-export const takeover = () => invoke<TakeoverResult>("takeover");
+export const takeover = () => invoke<TakeoverReport>("takeover");
 
 export const restorePreviousConfig = () => invoke<number>("restore_previous_config");
 

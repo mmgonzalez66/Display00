@@ -2,14 +2,22 @@
 //!
 //! Funciones (cada una con su interruptor en `~/.config/display00/settings.json`):
 //! - **Autoconfiguración**: al cambiar los monitores conectados, restaura el perfil de
-//!   esa combinación o configura los nuevos a máxima resolución y refresco.
+//!   esa combinación o configura los nuevos a máxima resolución y refresco. Con las
+//!   pantallas estables aprende los cambios hechos fuera de Display00, y a un monitor que
+//!   vuelve le devuelve sus espacios de trabajo.
 //! - **Modo tapa**: desactiva la pantalla interna al cerrar la tapa con un externo y
 //!   bloquea la acción de tapa de logind para que nunca suspenda el equipo.
+//! - **Actualización automática** (`autoUpdate`): en AppImage, Nix con autoactualización e
+//!   instalaciones locales de usuario consulta la última versión cada hora (y sondea cada
+//!   minuto si se ha publicado otra) y la instala. Las instalaciones de root las actualiza
+//!   el temporizador de sistema (`--system-update`).
 //!
-//! Escucha los eventos de monitores de Hyprland, lee la tapa en ACPI cada segundo
-//! (cada 2 s si el modo tapa está apagado) y recalcula todo cada 15 s como red de
-//! seguridad. El modo tapa pide despertar al terminar su periodo de gracia o de espera
-//! antes de bloquear. Sobrevive a reinicios de Hyprland.
+//! Escucha los eventos de monitores de Hyprland y lee la tapa (ACPI, el interruptor
+//! `SW_LID` o logind; ver `lid`) cada segundo, o cada 2 s sin modo tapa o sin tapa. Como
+//! red de seguridad lo recalcula todo cada 5 s con la autoconfiguración activa (cada 2 s
+//! mientras aprende un cambio) y cada 15 s sin ella. El modo tapa pide despertar al
+//! terminar su periodo de gracia o de espera antes de bloquear. Sobrevive a reinicios de
+//! Hyprland.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};

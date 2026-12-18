@@ -1,5 +1,5 @@
-import { memo, type ReactNode, useEffect, useState } from "react";
-import { isValidScale, nearestValidScale, parseCoord, validScales } from "../lib/layout";
+import { memo, type ReactNode, useId, useMemo, useState } from "react";
+import { hasMode, isValidScale, nearestValidScale, parseCoord, validScales } from "../lib/layout";
 import { onRadioKey } from "../lib/keys";
 import { isInternal, logicalSize, type Monitor } from "../lib/types";
 import { LidCard } from "./LidCard";
@@ -8,8 +8,14 @@ interface Props {
   monitor: Monitor;
   original?: Monitor;
   monitors: Monitor[];
+  /** Hay tapa (App ya lo sabe por system_info): sin ella no se monta la tarjeta de la tapa. */
+  lidAvailable?: boolean;
   onChange: (patch: Partial<Monitor>) => void;
 }
+
+/** Elemento fijo: el panel se vuelve a pintar con cada flecha o arrastre, y la tarjeta de la
+ *  tapa (sin props) no tiene por qué repetir su render con él. */
+const LID_CARD = <LidCard />;
 
 const TRANSFORMS = [
   "Normal",
@@ -44,37 +50,50 @@ export function friendlyName(m: Monitor) {
   return name || m.name;
 }
 
-/** Campo con etiqueta y marca de "modificado". */
+/** Campo con etiqueta y marca de "modificado" (el punto, y el texto para lectores de pantalla). */
 function Field({ label, changed, children }: { label: string; changed?: boolean; children: ReactNode }) {
   return (
     <label className={`field ${changed ? "changed" : ""}`}>
-      <span>{label}</span>
+      <span>
+        {label}
+        {changed && <span className="sr-only"> (modificado)</span>}
+      </span>
       {children}
     </label>
   );
 }
 
-/** Entero con borrador local: no propaga texto inválido y se resincroniza al cambiar el valor. */
+/** Entero con borrador local mientras se escribe: no propaga texto inválido, lo explica con un
+ *  mensaje (fuera de la etiqueta, para que no entre en el nombre del campo) y, sin borrador,
+ *  muestra siempre el valor actual (sin un efecto que lo copie y repita el render). */
 function CoordInput({ value, onCommit, label, changed }: { value: number; onCommit: (n: number) => void; label: string; changed?: boolean }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const parsed = parseCoord(text);
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? String(value);
+  const invalid = parseCoord(text) === null;
+  const errId = useId();
   return (
-    <Field label={label} changed={changed}>
-      <input
-        type="text"
-        inputMode="numeric"
-        className={parsed === null ? "invalid" : ""}
-        aria-invalid={parsed === null}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          const n = parseCoord(e.target.value);
-          if (n !== null) onCommit(n);
-        }}
-        onBlur={() => setText(String(value))}
-      />
-    </Field>
+    <div className="coord">
+      <Field label={label} changed={changed}>
+        <input
+          type="text"
+          inputMode="numeric"
+          className={invalid ? "invalid" : ""}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errId : undefined}
+          value={text}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const n = parseCoord(e.target.value);
+            if (n !== null) onCommit(n);
+          }}
+          onBlur={() => setDraft(null)}
+        />
+      </Field>
+      {/* Siempre montado (región viva): así se anuncia al aparecer el texto. */}
+      <small id={errId} className="field-error" aria-live="polite">
+        {invalid ? `Escribe un número entero: al salir vuelve a ${value}` : ""}
+      </small>
+    </div>
   );
 }
 
@@ -185,13 +204,16 @@ function DisplayMode({ m, orig, monitors, onChange }: { m: Monitor; orig?: Monit
   );
 }
 
-export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o, monitors, onChange }: Props) {
+export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o, monitors, lidAvailable = true, onChange }: Props) {
   // Desactivar la última pantalla activa dejaría el sistema sin imagen.
   const lastActive = !m.disabled && !monitors.some((x) => x.id !== m.id && !x.disabled);
-  const modes = parseModes(m.availableModes);
-  if (!modes.some((md) => md.width === m.width && md.height === m.height)) {
-    modes.unshift({ width: m.width, height: m.height, refreshRate: m.refreshRate });
-  }
+  // Recién conectada, Hyprland la lista un instante sin modo (0x0): no hay nada que elegir.
+  const detecting = !hasMode(m);
+  // La lista de modos solo cambia con la pantalla: no se vuelve a leer con cada flecha.
+  const parsed = useMemo(() => parseModes(m.availableModes), [m.availableModes]);
+  const modes = parsed.some((md) => md.width === m.width && md.height === m.height)
+    ? parsed
+    : [{ width: m.width, height: m.height, refreshRate: m.refreshRate }, ...parsed];
 
   // Resoluciones únicas, de mayor a menor.
   const resolutions = [...new Map(modes.map((md) => [resKey(md.width, md.height), md])).values()]
@@ -229,9 +251,10 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
     <aside className="panel">
       <header className="panel-head">
         <div className="panel-title">
-          <h2>{friendlyName(m)}</h2>
-          <span className={`chip ${m.disabled ? "chip-off" : ""}`}>
-            {m.disabled ? "Desactivado" : "Activo"}
+          {/* Recortado con puntos suspensivos: el nombre completo, en el title. */}
+          <h2 title={friendlyName(m)}>{friendlyName(m)}</h2>
+          <span className={`chip ${m.disabled ? "chip-off" : detecting ? "chip-warn" : ""}`}>
+            {m.disabled ? "Desactivado" : detecting ? "Detectando modo…" : "Activo"}
           </span>
         </div>
         <p className="panel-sub">
@@ -255,12 +278,13 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
           <Field label="Resolución" changed={ch("width") || ch("height")}>
             <select
               value={resKey(m.width, m.height)}
+              disabled={detecting}
               onChange={(e) => changeResolution(e.target.value)}
             >
               {resolutions.map((r) => (
                 <option key={resKey(r.width, r.height)} value={resKey(r.width, r.height)}>
-                  {r.width} × {r.height}
-                  {r.width * r.height === maxPixels ? "  (máxima)" : ""}
+                  {hasMode(r) ? `${r.width} × ${r.height}` : "Detectando…"}
+                  {hasMode(r) && r.width * r.height === maxPixels ? "  (máxima)" : ""}
                 </option>
               ))}
             </select>
@@ -268,6 +292,7 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
           <Field label="Frecuencia de actualización" changed={ch("refreshRate")}>
             <select
               value={currentGroup}
+              disabled={detecting}
               onChange={(e) => {
                 const k = +e.target.value;
                 // Si ya está en esa frecuencia, no cambiar la variante.
@@ -276,14 +301,14 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
             >
               {rates.map(([k]) => (
                 <option key={k} value={k}>
-                  {k} Hz{k === maxRate ? "  (máxima)" : ""}
+                  {detecting ? "Detectando…" : `${k} Hz${k === maxRate ? "  (máxima)" : ""}`}
                 </option>
               ))}
             </select>
           </Field>
           <div className="row">
             <Field label="Escala" changed={ch("scale")}>
-              <select value={m.scale} onChange={(e) => onChange({ scale: +e.target.value })}>
+              <select value={m.scale} disabled={detecting} onChange={(e) => onChange({ scale: +e.target.value })}>
                 {scales.map((s) => (
                   <option key={s} value={s}>
                     {Math.round(s * 100)} %
@@ -294,6 +319,7 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
             <Field label="Rotación" changed={ch("transform")}>
               <select
                 value={m.transform}
+                disabled={detecting}
                 onChange={(e) => onChange({ transform: +e.target.value })}
               >
                 {TRANSFORMS.map((t, i) => (
@@ -304,8 +330,10 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
               </select>
             </Field>
           </div>
-          <p className={exact ? "hint logical" : "warn"}>
-            {exact ? (
+          <p className={detecting ? "hint" : exact ? "hint logical" : "warn"}>
+            {detecting ? (
+              <>Detectando el modo de la pantalla: en cuanto Hyprland lo dé, podrás elegirlo aquí.</>
+            ) : exact ? (
               <>
                 Se verá como <strong>{lw}×{lh}</strong>
               </>
@@ -352,7 +380,7 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
       </details>
 
       {/* Al final: llega con un viaje al backend y, más arriba, empujaría lo que ya se ve. */}
-      {isInternal(m) && <LidCard />}
+      {isInternal(m) && lidAvailable && LID_CARD}
     </aside>
   );
 });

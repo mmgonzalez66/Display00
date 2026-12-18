@@ -21,12 +21,12 @@ export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
         className="dlg"
         role="dialog"
         aria-modal="true"
-        aria-label="Atajos de teclado"
+        aria-labelledby="keys-title"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="dlg-body keys-body">
           <div>
-            <h2>Atajos de teclado</h2>
+            <h2 id="keys-title">Atajos de teclado</h2>
             <ul className="keys">
               {KEYS.map(([keys, text]) => (
                 <li key={text}>

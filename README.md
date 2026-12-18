@@ -2,7 +2,7 @@
 
 <h1 align="center">Display00</h1>
 
-<p align="center">Gestor de pantallas para <b>Hyprland</b>: ligero, 100 % local y con memoria.</p>
+<p align="center">Gestor de pantallas para <b>Hyprland</b>: ligero, sin cuentas ni telemetría y con memoria.</p>
 
 <p align="center">
   <a href="https://github.com/mmgonzalez66/Display00/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/mmgonzalez66/Display00"></a>
@@ -12,16 +12,22 @@
 
 ## English summary
 
-Display00 is a lightweight, fully local display-settings app for Hyprland: a Tauri 2 GUI (`display00`) plus a tiny Rust daemon (`display00d`) run as a user service. It remembers each monitor by EDID, auto-configures newly plugged monitors at their max resolution/refresh, offers a safe lid mode (internal screen off when closing the lid with an external monitor), mirroring, snapping layout canvas and Windows-style 15 s confirm-or-revert. Works with Hyprland's Lua config (0.55+) and classic `hyprland.conf`. The UI and docs are in Spanish. Packages (deb, rpm, AppImage, tar.gz, AUR, Nix flake) are on the [Releases page](https://github.com/mmgonzalez66/Display00/releases/latest); see [docs/INSTALL.md](docs/INSTALL.md).
+Display00 is a lightweight display-settings app for Hyprland: a Tauri 2 GUI (`display00`) plus a tiny Rust daemon (`display00d`) run as a user service. No accounts or telemetry; the only network access is the update check against GitHub (on by default, can be turned off in Settings). It remembers each monitor by EDID, auto-configures newly plugged monitors at their max resolution/refresh, offers a safe lid mode (internal screen off when closing the lid with an external monitor), mirroring, snapping layout canvas and Windows-style 15 s confirm-or-revert. Works with Hyprland's Lua config (0.55+) and classic `hyprland.conf`. The UI and docs are in Spanish. Packages (deb, rpm, AppImage, tar.gz, AUR, Nix flake) are on the [Releases page](https://github.com/mmgonzalez66/Display00/releases/latest); see [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Qué es
 
 Display00 es una aplicación de ajustes de pantalla para Hyprland. Se compone de:
 
 - **`display00`**: la interfaz gráfica (Tauri 2 + React; usa el WebKitGTK del sistema, sin Chromium embebido).
-- **`display00d`**: un daemon mínimo (sin interfaz) que se ejecuta como servicio de usuario y se encarga de la autoconfiguración y del modo tapa.
+- **`display00d`**: un daemon mínimo (sin interfaz) que se ejecuta como servicio de usuario y se encarga de la autoconfiguración, del modo tapa y, en AppImage, `install.sh` de usuario y Nix con `autoUpdate`, de las actualizaciones automáticas.
 
-Todo funciona en local: sin cuentas, sin red, sin telemetría.
+Sin cuentas ni telemetría. La gestión de pantallas es local; lo único que se conecta a internet es la búsqueda de actualizaciones en GitHub, que está activada por defecto:
+
+- El daemon (AppImage, `install.sh` de usuario y Nix con `autoUpdate`) consulta la API de GitHub cada hora y, entre medias, hace cada minuto una petición `HEAD` a la página de la última release. Con `.deb`, `.rpm`, AUR e `install.sh --system`, la consulta la hace un temporizador del sistema cada 6 h.
+- La app consulta al pulsar **Buscar actualizaciones** o **Instalar ahora** y, al abrirse, solo si nunca se ha comprobado.
+- Si hay una versión nueva, se descargan de GitHub sus sumas, su firma y el paquete.
+
+Se desactiva con el interruptor **Ajustes → Actualizaciones → Actualizar automáticamente**: así ni el daemon ni el temporizador consultan nada, y la app solo lo hace cuando pulsas sus botones (o al abrirla, si nunca se ha comprobado). En Nix: `programs.display00.autoUpdate = false`. Detalles en [Actualizaciones automáticas](docs/INSTALL.md#actualizaciones-automáticas).
 
 ## Funciones
 
@@ -56,7 +62,8 @@ Todo funciona en local: sin cuentas, sin red, sin telemetría.
 - Los modos "de televisión" (60 o 120 Hz exactos) hacen que la gráfica envíe rango limitado y el negro se vea gris. Display00 usa el modo equivalente de PC (119,98 Hz) o, si no existe, un modeline CVT con borrado reducido.
 
 **Interfaz y teclado**
-- Tema claro, oscuro o del sistema. Vista previa de la configuración generada (Lua y conf). Atajos: flechas, Mayús, Ctrl+Intro / Ctrl+S, Esc, Ctrl+Z.
+- 17 temas (5 claros y 12 oscuros, en cuatro grupos: Clásicos, Anime, Series y ciencia ficción, y Juegos) o **Sistema**, que sigue el modo claro u oscuro del escritorio. Tres estilos de interfaz, combinables con cualquier tema: Vision (cristal, el predeterminado), Anime (fondos pintados) y Clásico.
+- Vista previa de la configuración generada (Lua y conf). Atajos: flechas, Mayús, Ctrl+Intro / Ctrl+S, Esc, Ctrl+Z.
 - Tiempo real: refleja los cambios de monitores y de la tapa sin perder lo que estés editando.
 
 **Servicio siempre activo**
@@ -73,7 +80,7 @@ Todo funciona en local: sin cuentas, sin red, sin telemetría.
 - **Hyprland**: configuración **Lua** en 0.55+ (`hyprland.lua`) o **clásica** (`hyprland.conf`) en versiones anteriores. Se detecta sola.
 - **webkit2gtk-4.1** y GTK 3. El AppImage y el tar.gz no son autocontenidos: usan WebKitGTK, GTK y fontconfig del sistema (`install.sh` comprueba e instala lo que falte; paquetes por distro en [docs/INSTALL.md](docs/INSTALL.md#dependencias-de-ejecución-targz-y-appimage)).
 - Probado en contenedores (0.4.8): Debian 12/13, Ubuntu 22.04/24.04 y Fedora 41/42 (deb/rpm) OK; openSUSE rpm arreglado; Arch y Void con tar.gz OK; Alpine/musl no soportado.
-- systemd (recomendado) o cualquier otro init: sin systemd se usa autoarranque XDG ([detalles](docs/INSTALL.md#sin-systemd-void-artix-gentoo)).
+- systemd (recomendado) o cualquier otro init. Sin systemd, Hyprland no lee el autoarranque XDG: la app arranca el daemon y añade a su archivo de monitores un bloque que lo arranca con Hyprland (`exec-once` en la configuración clásica, `hl.on("hyprland.start", …)` en Lua). Hace falta que tu configuración incluya ese archivo ([detalles](docs/INSTALL.md#sin-systemd-void-artix-gentoo)).
 
 | Distribución | Formato | Notas |
 |---|---|---|
@@ -82,7 +89,7 @@ Todo funciona en local: sin cuentas, sin red, sin telemetría.
 | Arch, Manjaro, EndeavourOS, CachyOS | AUR / `makepkg` | el paquete AUR puede no estar publicado aún |
 | NixOS / Nix | flake | módulos NixOS y Home Manager, binario precompilado (`prebuilt = true`); se actualiza sola (`autoUpdate`, x86_64) |
 | Cualquiera | AppImage, tar.gz, `install.sh` | |
-| Void, Artix, Gentoo (sin systemd) | AppImage / tar.gz / `install.sh` | sin systemd: [autoarranque XDG](docs/INSTALL.md#sin-systemd-void-artix-gentoo) y una línea en la config de Hyprland |
+| Void, Artix, Gentoo (sin systemd) | AppImage / tar.gz / `install.sh` | el daemon [arranca con Hyprland desde el archivo de monitores](docs/INSTALL.md#sin-systemd-void-artix-gentoo), que tu configuración debe incluir |
 | Alpine / musl, aarch64, glibc < 2.35 | solo `install.sh` (desde el código) | sin binarios publicados ni actualización automática ([detalles](docs/INSTALL.md#compatibilidad-de-los-binarios-publicados)) |
 
 ## Instalación rápida
@@ -91,14 +98,14 @@ Descarga desde la [última release](https://github.com/mmgonzalez66/Display00/re
 
 ```sh
 # Debian / Ubuntu / Mint / Pop!_OS / Kali
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.1_amd64.deb
-sudo apt install ./Display00_0.6.1_amd64.deb
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.2_amd64.deb
+sudo apt install ./Display00_0.6.2_amd64.deb
 
 # Fedora
-sudo dnf install https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.1-1.x86_64.rpm
+sudo dnf install https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.2-1.x86_64.rpm
 
 # openSUSE
-sudo zypper install --allow-unsigned-rpm https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.1-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.2-1.x86_64.rpm
 
 # Arch (garantizado, desde el repositorio)
 git clone https://github.com/mmgonzalez66/Display00 && cd Display00/packaging/arch && makepkg -si
@@ -107,11 +114,11 @@ git clone https://github.com/mmgonzalez66/Display00 && cd Display00/packaging/ar
 nix run github:mmgonzalez66/Display00#display00-bin
 
 # Cualquier distro
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.1_amd64.AppImage
-chmod +x Display00_0.6.1_amd64.AppImage && ./Display00_0.6.1_amd64.AppImage
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.2_amd64.AppImage
+chmod +x Display00_0.6.2_amd64.AppImage && ./Display00_0.6.2_amd64.AppImage
 ```
 
-> Si hay una versión posterior a 0.6.1, cambia el número en el nombre del archivo (consulta la página de la release).
+> Si hay una versión posterior a 0.6.2, cambia el número en el nombre del archivo (consulta la página de la release).
 
 ## Abrir Display00
 
@@ -134,7 +141,7 @@ Si aparece `display00: command not found`, mira [la solución](docs/TROUBLESHOOT
 5. Después, arrastra las pantallas, cambia resolución, escala, etc. y pulsa **Aplicar** (Ctrl+Intro).
 6. Si Hyprland no está en ejecución, la app muestra "Hyprland no está en ejecución" con **Reintentar**.
 
-Para volver a tu configuración anterior: **Ajustes → Restaurar configuración anterior** ([más información](docs/USAGE.md#restaurar-la-configuración-anterior)).
+Para volver a tu configuración anterior: **Ajustes → Pantallas → Restaurar configuración anterior** ([más información](docs/USAGE.md#restaurar-la-configuración-anterior)).
 
 Guía completa de la interfaz: [docs/USAGE.md](docs/USAGE.md).
 
@@ -147,6 +154,7 @@ Guía completa de la interfaz: [docs/USAGE.md](docs/USAGE.md).
 | Monitores y disposiciones recordadas | `~/.config/display00/monitors.json` |
 | Estado del modo tapa | `~/.local/state/display00/clamshell.json` |
 | Unidad systemd (si la crea la app) | `~/.config/systemd/user/display00d.service` |
+| Arranque sin systemd | bloque `>>> display00d … <<< display00d` en `monitors.lua`/`monitors.conf`, más `~/.config/autostart/display00d.desktop` |
 | Copia del daemon (AppImage / compilación local) | `~/.local/share/display00/display00d` |
 | Clave pública de firma (en el repositorio) | `packaging/minisign.pub` |
 | Logs | `journalctl --user -u display00d -f` |
@@ -155,7 +163,7 @@ Guía completa de la interfaz: [docs/USAGE.md](docs/USAGE.md).
 
 - **Los cambios se pierden al reiniciar**: falta la línea que carga `monitors.lua`/`monitors.conf` en tu configuración de Hyprland.
 - **El portátil se suspende al cerrar la tapa**: revisa que `display00d` esté activo y los binds `switch:Lid Switch`.
-- **No aparece el bloqueo de pantalla**: configura el comando de bloqueo en la tarjeta de la tapa.
+- **No aparece el bloqueo de pantalla**: si a los 5 s la sesión sigue sin bloquear, Display00 lanza `hyprlock`; si no lo tienes, instálalo o configura tu bloqueador en **Comando de bloqueo** (tarjeta de la tapa).
 - **Ventana en blanco (NVIDIA/WebKit)**: prueba `WEBKIT_DISABLE_DMABUF_RENDERER=1 display00`.
 
 Más soluciones en [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).

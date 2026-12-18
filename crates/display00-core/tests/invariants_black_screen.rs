@@ -196,8 +196,8 @@ fn plan_never_leaves_zero_outputs_generated_sets() {
     for case in 0..4000 {
         let live = gen_set(&mut r);
         let other = gen_set_same_names(&mut r, &live);
-        let ids: Vec<String> = physical(&live).into_iter().map(|(i, _)| i).collect();
-        let previous_variants: [Option<&[String]>; 3] = [None, Some(&ids), Some(&[])];
+        let ids: Vec<MonitorId> = physical(&live).into_iter().map(|(i, _)| i).collect();
+        let previous_variants: [Option<&[MonitorId]>; 3] = [None, Some(&ids), Some(&[])];
         for (vi, mut db) in dbs(&live, &other).into_iter().enumerate() {
             for prev in previous_variants {
                 let p = plan(&mut db, &live, prev);
@@ -274,7 +274,7 @@ fn laptop_plus_ext() -> Vec<Monitor> {
     ]
 }
 
-fn hostile(set: &[Monitor], edit: impl FnOnce(&mut BTreeMap<String, Placement>)) -> Db {
+fn hostile(set: &[Monitor], edit: impl FnOnce(&mut BTreeMap<MonitorId, Placement>)) -> Db {
     let mut db = Db::default();
     db.remember(set);
     let k = key(&physical(set));

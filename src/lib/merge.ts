@@ -1,11 +1,18 @@
 import type { Monitor } from "./types";
 
-/** Campos que el usuario puede editar (para saber si hay cambios). */
-export const editable = (m: Monitor) =>
-  [m.width, m.height, m.refreshRate, m.x, m.y, m.scale, m.transform, m.disabled, m.vrr, m.mirror].join();
+/** Campos de un monitor que edita el usuario: los únicos que cuentan como cambio y los que
+ *  se conservan al llegar el estado de Hyprland. Un campo editable nuevo se añade solo aquí. */
+export const EDITABLE = [
+  "width", "height", "refreshRate", "x", "y", "scale", "transform", "disabled", "vrr", "mirror",
+] as const satisfies readonly (keyof Monitor)[];
 
-const pickEditable = ({ width, height, refreshRate, x, y, scale, transform, disabled, vrr, mirror }: Monitor) =>
-  ({ width, height, refreshRate, x, y, scale, transform, disabled, vrr, mirror });
+type Editable = Pick<Monitor, (typeof EDITABLE)[number]>;
+
+/** Huella de los campos editables (para saber si hay cambios). */
+export const editable = (m: Monitor) => EDITABLE.map((k) => m[k]).join();
+
+export const pickEditable = (m: Monitor): Editable =>
+  Object.fromEntries(EDITABLE.map((k) => [k, m[k]])) as Editable;
 
 /** Igualdad estructural de las listas de monitores (los campos son planos). */
 export const sameMonitors = (a: Monitor[], b: Monitor[]) => JSON.stringify(a) === JSON.stringify(b);
