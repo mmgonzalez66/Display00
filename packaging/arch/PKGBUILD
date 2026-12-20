@@ -1,6 +1,6 @@
 # Maintainer: marioxdlolhola
 pkgname=display00
-pkgver=0.6.3
+pkgver=0.7.0
 pkgrel=1
 pkgdesc='Display settings manager for Hyprland (GUI + monitor/lid daemon)'
 arch=('x86_64' 'aarch64')

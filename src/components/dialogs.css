@@ -167,7 +167,7 @@
 .dlg-sm { width: min(480px, 94vw); }
 .dlg-md { width: min(560px, 94vw); }
 .dlg-lg { width: min(600px, 94vw); }
-/* .dlg delante: gana a `[data-ui="vision"] h2` (700), como el estilo en línea de antes. */
+/* .dlg delante: gana a `[data-ui="vision"] h2` (650), como el estilo en línea de antes. */
 .dlg .dlg-title { font-size: var(--fs-lg); font-weight: 650; }
 
 /* Diálogos apilados encima de otros (Ajustes) */

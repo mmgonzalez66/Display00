@@ -69,6 +69,7 @@
   --accent-ring: rgba(230, 230, 230, .4);
   --accent-2: #d3d3d3;
   --focus-ring: #e6e6e6;
+  --glint: rgba(255, 255, 255, .36);
 
   --success: #6cbf8a;
   --success-soft: rgba(108, 191, 138, .12);

@@ -8,6 +8,8 @@ import "./components/whatsnew.css";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "@fontsource/m-plus-rounded-1c/latin-800.css";
 import { trackInputMode } from "./lib/inputMode";
 import { applyTheme, storedTheme } from "./lib/theme";

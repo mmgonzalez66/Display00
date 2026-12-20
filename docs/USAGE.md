@@ -140,7 +140,7 @@ Por HDMI, los modos que coinciden con un formato de televisión (1080p a 60/120 
 Cuatro apartados (se recuerda el último abierto):
 
 - **Apariencia**
-  - **Estilo de interfaz**: Vision (cristal, el predeterminado), Anime (fondos pintados de película de animación en la paleta de cada tema, que también muestran las pantallas) o Clásico. Se combina con cualquier tema.
+  - **Estilo de interfaz**: Vision (placas finas sobre un escenario abierto, con la pantalla elegida encendida; el predeterminado), Anime (fondos pintados de película de animación en la paleta de cada tema, que también muestran las pantallas) o Clásico. Se combina con cualquier tema.
   - **Tema**: 17 temas en cuatro grupos (Clásicos, Anime, Series y ciencia ficción, y Juegos), o **Sistema**, que usa Grafito o Claro según el modo oscuro o claro del escritorio. También desde el botón de tema de la barra superior.
 - **Pantallas**
   - **Autoconfiguración**: Display00 gestiona tus pantallas ([detalles](#autoconfiguración-display00-toma-el-control)).

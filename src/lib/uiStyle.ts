@@ -1,4 +1,4 @@
-/** Estilo de interfaz: "vision" (tarjetas de cristal flotantes), "anime" (fondos pintados en la paleta de cada tema, que también muestran las pantallas) o "clasico" (diseño original). */
+/** Estilo de interfaz: "vision" (placas finas sobre un escenario abierto; la pantalla elegida se enciende), "anime" (fondos pintados en la paleta de cada tema, que también muestran las pantallas) o "clasico" (diseño original). */
 import { useSyncExternalStore } from "react";
 import { fadeThemeChange } from "./motion.ts";
 
@@ -6,7 +6,7 @@ export type UiStyle = "vision" | "anime" | "clasico";
 export interface UiStyleDef { id: UiStyle; name: string; description: string }
 
 export const UI_STYLES: readonly UiStyleDef[] = [
-  { id: "vision", name: "Vision", description: "Paneles de cristal flotantes sobre fondo azul noche." },
+  { id: "vision", name: "Vision", description: "Placas finas sobre un escenario abierto; la pantalla elegida se enciende." },
   { id: "anime", name: "Anime", description: "Fondos pintados como los de una película de animación, en la paleta de cada tema." },
   { id: "clasico", name: "Clásico", description: "El diseño original, plano y compacto." },
 ];

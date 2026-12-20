@@ -105,6 +105,15 @@ function over(top: string, base: string): string {
   return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 check(over("rgba(0, 0, 0, .5)", "#ffffff") === "#808080", "over: negro al 50 % sobre blanco = #808080", over("rgba(0, 0, 0, .5)", "#ffffff"));
+// Pantalla encendida de Vision: el texto (--accent-fg) va sobre el acento con el destello
+// (--glint, translúcido) encima. El destello tiene que alejar el fondo del color del texto.
+for (const t of THEMES) {
+  for (const f of ["accent", "accent-2"]) {
+    const lit = over(t.tokens["glint"], t.tokens[f]);
+    const r = contrast(t.tokens["accent-fg"], lit), base = contrast(t.tokens["accent-fg"], t.tokens[f]);
+    check(r >= 4.5 && r >= base, `${t.id}: accent-fg sobre ${f} con destello >= 4.5 y no baja`, `(${lit} = ${r.toFixed(2)}, sin destello ${base.toFixed(2)})`);
+  }
+}
 // En la pantalla enfocada, el contorno de foco ocupa los píxeles del halo de selección.
 for (const t of THEMES) {
   const halo = over(t.tokens["accent-ring"], t.tokens["bg-canvas"]);

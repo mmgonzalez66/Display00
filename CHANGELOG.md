@@ -3,6 +3,23 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.7.0] - 2026-12-20
+
+### Novedades
+
+- **Estilo "Vision" rediseñado por completo.** La ventana es ahora un escenario oscuro y abierto: el lienzo ya no tiene marco, lleva una rejilla de puntos y cuatro marcas de encuadre, y la barra y el panel son placas mates de borde fino. El color aparece solo donde importa. Funciona con los 17 temas.
+- **La pantalla elegida se enciende.** Se rellena con el color de acento del tema, su marco lleva los colores del tema y un reflejo la recorre al elegirla.
+- **Lo pendiente de aplicar destaca.** El botón «Aplicar cambios» y la barra «Tienes cambios sin aplicar» llevan la luz del tema, con un destello al aparecer.
+- **Tema "Vision" con paleta y fondo nuevos**: negro azulado con luz violeta y cian.
+- **Tipografía nueva en "Vision"**: Geist, y Geist Mono para puertos, posiciones y código. Los temas Pixel y Terminal conservan su letra monoespaciada.
+
+### Mejoras
+
+- **"Vision" es más ligero.** Ya no usa desenfoques ni cristal translúcido, y en reposo no se mueve nada: el reflejo de la pantalla elegida dura menos de cinco segundos y se para.
+- **Ajustes, la galería de temas, el menú rápido y «Novedades» usan los mismos materiales** que la ventana principal.
+- **Los desplegables de "Vision" siguen el tema.** Antes salían con el fondo gris del sistema; ahora llevan el fondo y la flecha del tema, y se atenúan cuando están deshabilitados.
+- **Avisos más legibles en "Vision".** La indicación del lienzo, los errores y el aviso de configuración de Hyprland van sobre un fondo opaco, así que el dibujo de fondo de temas como Pixel o Sakura ya no pasa por detrás de la letra.
+
 ## [0.6.3] - 2026-12-20
 
 ### Mejoras

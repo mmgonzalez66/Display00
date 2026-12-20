@@ -12,7 +12,7 @@ export const CATEGORY_LABEL: Record<ThemeCategory, string> = {
 export const COLOR_TOKENS = [
   "accent", "accent-2", "accent-fg", "accent-hover", "accent-ring", "accent-soft", "active", "backdrop",
   "bg", "bg-canvas", "border", "border-strong", "brand-1", "brand-2", "canvas-glow", "code-bg",
-  "danger", "danger-border", "danger-soft", "divider", "focus-ring", "grid", "hover", "mirror-bg",
+  "danger", "danger-border", "danger-soft", "divider", "focus-ring", "glint", "grid", "hover", "mirror-bg",
   "monitor-bg", "monitor-border", "monitor-gloss", "muted", "shadow-sm", "shadow-md",
   "shadow-lg", "success", "success-soft", "surface", "surface-2", "surface-3", "text",
   "text-2", "thumb", "track", "warning", "warning-border", "warning-soft",
@@ -83,6 +83,10 @@ function mix(a: string, b: string, w: number): string {
   return "#" + parseColor(a).rgb.map((v, i) => Math.round(v * w + B[i] * (1 - w)).toString(16).padStart(2, "0")).join("");
 }
 
+/** Destello sobre el acento: luz si el texto del acento es oscuro, sombra si es claro. */
+const GLINT_LIGHT = "rgba(255, 255, 255, .36)";
+const GLINT_SHADE = "rgba(0, 0, 0, .14)";
+
 interface Palette {
   bg: string; canvas: string; surface: string; s2: string; s3: string;
   border: string; borderStrong: string;
@@ -111,6 +115,9 @@ function build(scheme: "dark" | "light", p: Palette, o: Partial<Record<ColorToke
     // 4,5:1 con accent-fg lo corrigen en `o`) y anillo de foco opaco (3:1 sobre los fondos y
     // sobre el halo de selección; en claros, el tono más oscuro del acento).
     "accent-2": mix(p.accent, b2, 0.7), "focus-ring": dark ? p.accent : p.accentHover,
+    // Destello sobre un fondo de acento (la pantalla encendida de Vision): se aleja del color del
+    // texto (--accent-fg) para no restarle contraste. Blanco si el texto es oscuro; sombra si es claro.
+    "glint": luminance(parseColor(p.accentFg).rgb) < luminance(parseColor(p.accent).rgb) ? GLINT_LIGHT : GLINT_SHADE,
     "success": p.success, "success-soft": rgba(p.success, 0.12),
     "warning": p.warning, "warning-soft": rgba(p.warning, 0.12), "warning-border": rgba(p.warning, 0.3),
     "danger": p.danger, "danger-soft": rgba(p.danger, 0.1), "danger-border": rgba(p.danger, 0.3),
@@ -134,7 +141,7 @@ const MEDIANOCHE: Record<ColorToken, string> = {
   "border": "#232833", "border-strong": "#313847", "divider": "rgba(255, 255, 255, .06)",
   "text": "#e8eaef", "text-2": "#b3b9c6", "muted": "#868e9e",
   "accent": "#7c9cff", "accent-hover": "#93adff", "accent-fg": "#0a0c12", "accent-2": "#8997fe",
-  "accent-soft": "rgba(124, 156, 255, .12)", "accent-ring": "rgba(124, 156, 255, .35)", "focus-ring": "#7c9cff",
+  "accent-soft": "rgba(124, 156, 255, .12)", "accent-ring": "rgba(124, 156, 255, .35)", "focus-ring": "#7c9cff", "glint": GLINT_LIGHT,
   "success": "#4ade80", "success-soft": "rgba(74, 222, 128, .12)",
   "warning": "#fbbf24", "warning-soft": "rgba(251, 191, 36, .1)", "warning-border": "rgba(251, 191, 36, .25)",
   "danger": "#f87171", "danger-soft": "rgba(248, 113, 113, .1)", "danger-border": "rgba(248, 113, 113, .3)",
@@ -155,7 +162,7 @@ const CLARO: Record<ColorToken, string> = {
   "border": "#e2e5eb", "border-strong": "#cdd2db", "divider": "rgba(15, 23, 42, .07)",
   "text": "#151922", "text-2": "#3f4654", "muted": "#636b7b",
   "accent": "#4b67e8", "accent-hover": "#3a56d6", "accent-fg": "#ffffff", "accent-2": "#5a66eb",
-  "accent-soft": "rgba(75, 103, 232, .09)", "accent-ring": "rgba(75, 103, 232, .3)", "focus-ring": "#3a56d6",
+  "accent-soft": "rgba(75, 103, 232, .09)", "accent-ring": "rgba(75, 103, 232, .3)", "focus-ring": "#3a56d6", "glint": GLINT_SHADE,
   "success": "#14793a", "success-soft": "rgba(22, 163, 74, .1)",
   "warning": "#a16207", "warning-soft": "rgba(234, 179, 8, .12)", "warning-border": "rgba(202, 138, 4, .3)",
   "danger": "#dc2626", "danger-soft": "rgba(220, 38, 38, .07)", "danger-border": "rgba(220, 38, 38, .25)",
@@ -186,10 +193,9 @@ export const THEMES = [
   },
   { id: "medianoche", name: "Medianoche", description: "El oscuro de siempre, sobrio y azulado.", category: "clasicos", scheme: "dark", tokens: MEDIANOCHE },
   {
-    id: "vision", name: "Vision", description: "Azul noche con violeta y cian, estilo Vision UI.", category: "clasicos", scheme: "dark", decor: "vision",
-    tokens: build("dark", P("#060b26", "#030617", "#0b1437", "#111c44", "#1a2557", "#1b2a5e", "#2d3b7a",
-      "#ffffff", "#cbd5e0", "#a0aec0", "#7551ff", "#6138ff", "#ffffff", "#01b574", "#ffb547", "#f0504f", "#7551ff", "#21d4fd"),
-      { "accent-2": "#4565fe", "focus-ring": "#8f73ff" }),
+    id: "vision", name: "Vision", description: "Negro azulado con luz violeta y cian.", category: "clasicos", scheme: "dark", decor: "vision",
+    tokens: build("dark", P("#080a14", "#05060d", "#0d101d", "#141829", "#1c2138", "#1e2439", "#313a5c",
+      "#f4f6fd", "#c4cbe0", "#9099b8", "#a3b1ff", "#bcc7ff", "#0a0c22", "#3ddc97", "#ffb957", "#ff6b6e", "#7f6bff", "#38d6ff")),
   },
   { id: "claro", name: "Claro", description: "Limpio y luminoso para el día.", category: "clasicos", scheme: "light", tokens: CLARO },
   {

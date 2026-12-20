@@ -1,7 +1,7 @@
 {
   "name": "display00",
   "private": true,
-  "version": "0.6.3",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,8 @@
     "test:ui": "node --experimental-strip-types --no-warnings src/lib/snap.test.ts && node --experimental-strip-types --no-warnings src/lib/conflicts.test.ts && node --experimental-strip-types --no-warnings src/lib/updates.test.ts && node --experimental-strip-types --no-warnings src/lib/changelog.test.ts && node --experimental-strip-types --no-warnings src/lib/keys.test.ts && node --experimental-strip-types --no-warnings src/lib/themes.test.ts && node --experimental-strip-types --no-warnings src/lib/settingsSections.test.ts && node --experimental-strip-types --no-warnings src/lib/motion.test.ts && node --experimental-strip-types --no-warnings src/lib/uiStyle.test.ts && node --experimental-strip-types --no-warnings src/lib/reflow.test.ts && node --experimental-strip-types --no-warnings src/lib/merge.test.ts && node --experimental-strip-types --no-warnings src/lib/includeNotice.test.ts && node --experimental-strip-types --no-warnings src/lib/inputMode.test.ts && node --experimental-strip-types --no-warnings src/lib/layout.test.ts && node --experimental-strip-types --no-warnings src/lib/ipcCache.test.ts"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@fontsource/m-plus-rounded-1c": "^5.3.1",
     "@tauri-apps/api": "^2",

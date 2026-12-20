@@ -62,7 +62,7 @@ Se desactiva con el interruptor **Ajustes → Actualizaciones → Actualizar aut
 - Los modos "de televisión" (60 o 120 Hz exactos) hacen que la gráfica envíe rango limitado y el negro se vea gris. Display00 usa el modo equivalente de PC (119,98 Hz) o, si no existe, un modeline CVT con borrado reducido.
 
 **Interfaz y teclado**
-- 17 temas (5 claros y 12 oscuros, en cuatro grupos: Clásicos, Anime, Series y ciencia ficción, y Juegos) o **Sistema**, que sigue el modo claro u oscuro del escritorio. Tres estilos de interfaz, combinables con cualquier tema: Vision (cristal, el predeterminado), Anime (fondos pintados) y Clásico.
+- 17 temas (5 claros y 12 oscuros, en cuatro grupos: Clásicos, Anime, Series y ciencia ficción, y Juegos) o **Sistema**, que sigue el modo claro u oscuro del escritorio. Tres estilos de interfaz, combinables con cualquier tema: Vision (placas finas y la pantalla elegida encendida, el predeterminado), Anime (fondos pintados) y Clásico.
 - Vista previa de la configuración generada (Lua y conf). Atajos: flechas, Mayús, Ctrl+Intro / Ctrl+S, Esc, Ctrl+Z.
 - Tiempo real: refleja los cambios de monitores y de la tapa sin perder lo que estés editando.
 
@@ -98,14 +98,14 @@ Descarga desde la [última release](https://github.com/mmgonzalez66/Display00/re
 
 ```sh
 # Debian / Ubuntu / Mint / Pop!_OS / Kali
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.3_amd64.deb
-sudo apt install ./Display00_0.6.3_amd64.deb
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.7.0_amd64.deb
+sudo apt install ./Display00_0.7.0_amd64.deb
 
 # Fedora
-sudo dnf install https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.3-1.x86_64.rpm
+sudo dnf install https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.7.0-1.x86_64.rpm
 
 # openSUSE
-sudo zypper install --allow-unsigned-rpm https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.3-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.7.0-1.x86_64.rpm
 
 # Arch (garantizado, desde el repositorio)
 git clone https://github.com/mmgonzalez66/Display00 && cd Display00/packaging/arch && makepkg -si
@@ -114,11 +114,11 @@ git clone https://github.com/mmgonzalez66/Display00 && cd Display00/packaging/ar
 nix run github:mmgonzalez66/Display00#display00-bin
 
 # Cualquier distro
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.3_amd64.AppImage
-chmod +x Display00_0.6.3_amd64.AppImage && ./Display00_0.6.3_amd64.AppImage
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.7.0_amd64.AppImage
+chmod +x Display00_0.7.0_amd64.AppImage && ./Display00_0.7.0_amd64.AppImage
 ```
 
-> Si hay una versión posterior a 0.6.3, cambia el número en el nombre del archivo (consulta la página de la release).
+> Si hay una versión posterior a 0.7.0, cambia el número en el nombre del archivo (consulta la página de la release).
 
 ## Abrir Display00
 
