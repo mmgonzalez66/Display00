@@ -98,14 +98,14 @@ Descarga desde la [última release](https://github.com/mmgonzalez66/Display00/re
 
 ```sh
 # Debian / Ubuntu / Mint / Pop!_OS / Kali
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.2_amd64.deb
-sudo apt install ./Display00_0.6.2_amd64.deb
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.3_amd64.deb
+sudo apt install ./Display00_0.6.3_amd64.deb
 
 # Fedora
-sudo dnf install https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.2-1.x86_64.rpm
+sudo dnf install https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.3-1.x86_64.rpm
 
 # openSUSE
-sudo zypper install --allow-unsigned-rpm https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.2-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00-0.6.3-1.x86_64.rpm
 
 # Arch (garantizado, desde el repositorio)
 git clone https://github.com/mmgonzalez66/Display00 && cd Display00/packaging/arch && makepkg -si
@@ -114,11 +114,11 @@ git clone https://github.com/mmgonzalez66/Display00 && cd Display00/packaging/ar
 nix run github:mmgonzalez66/Display00#display00-bin
 
 # Cualquier distro
-wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.2_amd64.AppImage
-chmod +x Display00_0.6.2_amd64.AppImage && ./Display00_0.6.2_amd64.AppImage
+wget https://github.com/mmgonzalez66/Display00/releases/latest/download/Display00_0.6.3_amd64.AppImage
+chmod +x Display00_0.6.3_amd64.AppImage && ./Display00_0.6.3_amd64.AppImage
 ```
 
-> Si hay una versión posterior a 0.6.2, cambia el número en el nombre del archivo (consulta la página de la release).
+> Si hay una versión posterior a 0.6.3, cambia el número en el nombre del archivo (consulta la página de la release).
 
 ## Abrir Display00
 

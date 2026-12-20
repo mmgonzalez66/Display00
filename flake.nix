@@ -28,7 +28,7 @@
       mkPackage = pkgs:
         pkgs.rustPlatform.buildRustPackage (finalAttrs: {
           pname = "display00-unwrapped";
-          version = "0.6.2";
+          version = "0.6.3";
           src = self;
 
           cargoLock.lockFile = ./Cargo.lock;

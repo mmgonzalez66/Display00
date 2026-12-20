@@ -3,6 +3,25 @@
 Todos los cambios relevantes de Display00 se documentan en este archivo.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.6.3] - 2026-12-20
+
+### Mejoras
+
+- **Los avisos ya no tapan el panel.** Aparecen centrados sobre el lienzo, encima de la barra de cambios, en lugar de cubrir los campos de la pantalla elegida.
+- **Una pantalla desactivada desde el arranque explica qué hacer**: «Activa "Usar esta pantalla" para elegir su resolución y su frecuencia», en lugar de «Detectando…».
+
+### Correcciones
+
+- **Bloquear al cerrar la tapa funciona con cualquier comando.** Si el comando de bloqueo era una orden a un shell siempre en marcha (`qs ipc call …`, `dms ipc call lock lock`, `ags request …`), Display00 creía que ya había un bloqueo y no bloqueaba nunca.
+- **Una pantalla desactivada desde el arranque de Hyprland se puede volver a usar desde la app.** Antes quedaba sin resolución y «Aplicar cambios» se bloqueaba; ahora toma su mejor modo (la mayor resolución y, en ella, la mayor frecuencia).
+- **La actualización automática funciona cuando la carpeta de instalación es un enlace**, como `/usr/local` en Fedora Silverblue, Kinoite o Bazzite.
+- **Estilo "Vision": la barra «Tienes cambios sin aplicar», los avisos y la pestaña activa vuelven a tener fondo.** Se mezclaban con lo que había detrás.
+- **El menú rápido de temas queda alineado** («Sistema» en la misma columna que los demás) y, en "Vision", ya no deja ver el panel a través.
+- **Ajustes → Apariencia: la vista previa de «Sistema» mide lo mismo que las demás**, con el tema oscuro y el claro en diagonal.
+- **Ajustes → Acerca de: la fila de la versión queda alineada** con «Novedades».
+- **Estilo "Anime": el punto de campo modificado ya no cae a una línea aparte** bajo «Frecuencia de actualización».
+- **Los mensajes de actualización del servicio ya no repiten «[Display00]»** en el registro.
+
 ## [0.6.2] - 2026-12-18
 
 ### Mejoras

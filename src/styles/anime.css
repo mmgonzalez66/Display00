@@ -261,6 +261,9 @@
 [data-ui="anime"] :is(select, input):hover:not(:disabled) { border-color: var(--accent); }
 [data-ui="anime"] :is(select, input):focus-visible { border-color: var(--accent); }
 [data-ui="anime"] .field.changed :is(select, input) { border-color: var(--warning); }
+/* El punto de «modificado», en el margen: tras una etiqueta de dos líneas caía solo a una tercera. */
+[data-ui="anime"] .panel-section .field.changed:has(> select) > span { position: relative; }
+[data-ui="anime"] .panel-section .field.changed:has(> select) > span::after { position: absolute; left: -13px; top: calc(.625em - 3px); margin: 0; }
 [data-ui="anime"] .field input.invalid { border-color: var(--danger); }
 [data-ui="anime"] .panel > .card { margin-top: 22px; padding: 0; background: none; border: 0; border-radius: 0; }
 [data-ui="anime"] .meta-details { border: 0; padding-block: 20px; }
@@ -287,6 +290,9 @@
 [data-ui="anime"] .toast { padding: 11px 18px; font-weight: 600; border-radius: var(--r-lg); box-shadow: var(--lift); }
 [data-ui="anime"] .toast.error { padding: 8px 8px 8px 18px; }
 /* La barra de Anime es más alta y está más arriba: los avisos suben algo más sobre ella. */
+[data-ui="anime"] .content ~ .toasts {
+  left: calc(50% - (var(--panel-w) + var(--gap)) / 2); max-width: min(560px, calc(100vw - var(--panel-w) - 4 * var(--gap)));
+}
 [data-ui="anime"] .action-bar ~ .toasts { translate: 0 -72px; }
 [data-ui="anime"] :is(.action-bar, .toast) { animation: anime-rise var(--t-scene) var(--out); }
 
@@ -307,6 +313,7 @@
   [data-ui="anime"] .canvas { overflow: clip; }
   [data-ui="anime"] .panel { margin-inline: var(--gap); padding-bottom: 84px; }
   [data-ui="anime"] .action-bar { translate: -50% 0; max-width: calc(100vw - 24px); }
+  [data-ui="anime"] .content ~ .toasts { left: 50%; max-width: min(560px, 90vw); }
 }
 
 /* App.css ya quita animaciones y transiciones; aquí, los desplazamientos al pasar por encima. */

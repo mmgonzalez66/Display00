@@ -106,7 +106,9 @@
 /* El cristal de la pestaña activa lo lleva el indicador deslizante. */
 [data-ui="vision"] .monitor-tabs > .tab-ind {
   border: 1px solid transparent; border-radius: 15px;
-  background: var(--glass-solid) padding-box, var(--edge) border-box;
+  /* El color va como degradado: en un fondo de varias capas solo la última admite un color liso,
+     y la declaración entera se descartaba (quedaba sin fondo). */
+  background: linear-gradient(var(--glass-solid) 0 0) padding-box, var(--edge) border-box;
   box-shadow: 0 7px 11px rgba(0, 0, 0, .04), var(--shadow-sm);
 }
 [data-ui="vision"] .tabs > .tab-ind { border-radius: 12px; }
@@ -224,11 +226,14 @@
   max-width: calc(100vw - var(--panel-w) - 4 * var(--gap));
   padding: 7px 7px 7px 18px; border: 1px solid transparent; border-radius: var(--r-card);
   /* Sin backdrop-filter: queda sobre el lienzo y se recalcularía en cada fotograma al arrastrar. */
-  background: var(--glass-solid) padding-box, var(--edge) border-box;
+  background: linear-gradient(var(--glass-solid) 0 0) padding-box, var(--edge) border-box;
+}
+[data-ui="vision"] .content ~ .toasts {
+  left: calc(50% - (var(--panel-w) + var(--gap)) / 2); max-width: min(560px, calc(100vw - var(--panel-w) - 4 * var(--gap)));
 }
 [data-ui="vision"] .toast {
   border: 1px solid transparent; border-radius: 16px;
-  background: var(--glass-solid) padding-box, var(--edge) border-box;
+  background: linear-gradient(var(--glass-solid) 0 0) padding-box, var(--edge) border-box;
 }
 [data-ui="vision"] .toast.error {
   background: var(--danger-soft); border-color: var(--danger-border);
@@ -245,6 +250,7 @@
   /* El relleno de 22px anulaba el hueco de App.css para la barra de acciones fija. */
   [data-ui="vision"] .panel { padding-bottom: 84px; }
   [data-ui="vision"] .action-bar { transform: translateX(-50%); max-width: calc(100vw - 24px); }
+  [data-ui="vision"] .content ~ .toasts { left: 50%; max-width: min(560px, 90vw); }
 }
 
 /* Movimiento reducido: lo resuelve App.css para todos los estilos (con sus excepciones: el

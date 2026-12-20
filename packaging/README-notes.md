@@ -1,6 +1,6 @@
 # Packaging notes (for docs)
 
-Version 0.6.2. Identifier `net.apfutura.display00`.
+Version 0.6.3. Identifier `net.apfutura.display00`.
 
 ## Files
 - `src-tauri/tauri.conf.json`: bundle targets deb/rpm/appimage, metadata, extra files (`display00d` to `/usr/bin`, unit to `/usr/lib/systemd/user/display00d.service`; AppImage gets `usr/bin/display00d`).
@@ -16,7 +16,7 @@ Version 0.6.2. Identifier `net.apfutura.display00`.
 
 ## Commands
 - Build all bundles: `pnpm tauri build` -> `target/release/bundle/{deb,rpm,appimage}/`
-  (`Display00_0.6.2_amd64.deb`, `Display00-0.6.2-1.x86_64.rpm`, `Display00_0.6.2_amd64.AppImage`).
+  (`Display00_0.6.3_amd64.deb`, `Display00-0.6.3-1.x86_64.rpm`, `Display00_0.6.3_amd64.AppImage`).
 - Release assets: the three above + `display00-<ver>-linux-x86_64.tar.gz` + `display00-<ver>-1-x86_64.pkg.tar.zst` + `display00-bin-<ver>-1-x86_64.pkg.tar.zst` + `SHA256SUMS` + `SHA256SUMS.minisig`.
 - Arch: `cd packaging/arch && makepkg -si`.
 - Nix: `nix run github:mmgonzalez66/Display00` (or `#display00-bin`, prebuilt). When `pnpm-lock.yaml` changes, update `pnpmDeps.hash` in `flake.nix` (`nix.yml` fails and prints the `got:` hash).

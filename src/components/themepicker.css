@@ -32,7 +32,8 @@
 .tp-info small { color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
 
 /* Mock de la app: usa las variables del tema aplicadas en línea */
-.tp-split { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.tp-split { position: relative; }
+.tp-split .tp-mock:last-child { position: absolute; inset: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
 .tp-mock {
   display: flex; flex-direction: column; overflow: hidden; aspect-ratio: 16 / 10;
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-sm);
@@ -70,7 +71,8 @@
 .tq-sw { display: inline-flex; }
 .tq-sw i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--border-strong); margin-right: -4px; }
 .tq-sw { margin-right: 4px; }
-.tq-auto { display: grid; place-items: center; width: 54px; color: var(--text-2); }
+/* Mismo ancho que las cuatro muestras solapadas y su margen: los nombres quedan en columna. */
+.tq-auto { display: grid; align-items: center; justify-items: start; flex: none; width: 36px; color: var(--text-2); }
 .tq-more { margin-top: 4px; border-top: 1px solid var(--divider); border-radius: 0 0 var(--r-sm) var(--r-sm); color: var(--text-2); }
 
 @media (prefers-reduced-motion: reduce) {

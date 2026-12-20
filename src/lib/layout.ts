@@ -63,6 +63,31 @@ export function hasMode(m: { width: number; height: number }): boolean {
   return m.width > 0 && m.height > 0;
 }
 
+export interface Mode {
+  width: number;
+  height: number;
+  refreshRate: number;
+}
+
+/** Modos anunciados por Hyprland ("1920x1080@60.00Hz"); lo que no se entiende se ignora. */
+export function parseModes(list: string[]): Mode[] {
+  return list.flatMap((s) => {
+    const m = s.match(/^(\d+)x(\d+)@([\d.]+)Hz$/);
+    return m ? [{ width: +m[1], height: +m[2], refreshRate: +m[3] }] : [];
+  });
+}
+
+/** Lo que cambia al volver a usar una pantalla. Desactivada desde el arranque de Hyprland no
+ *  tiene modo (0x0) y no se podría aplicar: toma el mejor de los que anuncia (la mayor
+ *  resolución y, en ella, la mayor frecuencia), como el servicio con una pantalla nueva. */
+export function enablePatch(m: { width: number; height: number; scale: number; availableModes: string[] }) {
+  const best = hasMode(m)
+    ? undefined
+    : parseModes(m.availableModes).sort((a, b) => b.width * b.height - a.width * a.height || b.refreshRate - a.refreshRate)[0];
+  if (!best) return { disabled: false };
+  return { disabled: false, ...best, scale: nearestValidScale(best.width, best.height, m.scale > 0 ? m.scale : 1) };
+}
+
 /** Motivo por el que una disposición no debe aplicarse (null si es válida): sin ninguna
  *  pantalla activa, con una activa sin modo o con duplicados a sí misma, a una desactivada o
  *  en cadena/círculo dejaría Hyprland sin imagen. Da el mismo veredicto que validate_layout

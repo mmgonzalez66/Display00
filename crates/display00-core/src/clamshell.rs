@@ -697,6 +697,18 @@ fn lock_command_line(command: &str, program: &str, has_hyprlock: impl Fn() -> bo
     }
 }
 
+/// ¿Hay ya un bloqueo puesto o en camino? Si Hyprland dice que la sesión no está bloqueada,
+/// un proceso con el nombre del comando no es un bloqueo sino un shell siempre en marcha
+/// (`qs ipc call ...`, `dms ipc call lock lock`, `ags request ...`): solo cuenta `hyprlock`,
+/// que nunca es residente. Sin esa respuesta (Hyprland antiguo) vale también el comando.
+fn already_locking(locked: Option<bool>, program: &str, running: impl Fn(&str) -> bool) -> bool {
+    match locked {
+        Some(true) => true,
+        Some(false) => running("hyprlock"),
+        None => running("hyprlock") || (!program.is_empty() && running(program)),
+    }
+}
+
 /// Bloquea la sesión según los ajustes y comprueba que se bloqueó (ver [`confirm_lock`]).
 /// [`spawn_lock`] desacopla el bloqueador para que el daemon no espere por él ni lo
 /// arrastre si se reinicia.
@@ -711,10 +723,7 @@ fn lock_session(hypr: &Hyprland) {
         .next()
         .and_then(|p| p.rsplit('/').next())
         .unwrap_or("");
-    if hypr.locked() == Some(true)
-        || process_running("hyprlock")
-        || (!program.is_empty() && process_running(program))
-    {
+    if already_locking(hypr.locked(), program, process_running) {
         log("ya hay un bloqueo en marcha: no se lanza otro");
         return;
     }
@@ -986,6 +995,22 @@ mod tests {
         assert_eq!(lock_follow_up(Some(true), true, false), Nothing);
         // Hyprland sin `locked`: como antes, solo la alternativa del comando.
         assert_eq!(lock_follow_up(None, true, false), Nothing);
+    }
+
+    /// Regresión: con un bloqueo por IPC de un shell siempre en marcha (`qs ipc call ...`,
+    /// `dms ipc call lock lock`, `ags request ...`), el proceso del comando existe siempre y
+    /// se daba por «ya bloqueando»: la sesión no se bloqueaba nunca.
+    #[test]
+    fn un_shell_residente_no_cuenta_como_bloqueo_en_marcha() {
+        let qs = |n: &str| n == "qs";
+        assert!(!already_locking(Some(false), "qs", qs));
+        // Ya bloqueada, o hyprlock arrancando: no se lanza otro.
+        assert!(already_locking(Some(true), "qs", |_| false));
+        assert!(already_locking(Some(false), "loginctl", |n| n == "hyprlock"));
+        // Hyprland no lo dice: solo queda mirar si el bloqueador ya está en marcha.
+        assert!(already_locking(None, "swaylock", |n| n == "swaylock"));
+        assert!(!already_locking(None, "swaylock", |_| false));
+        assert!(!already_locking(None, "", |n| n.is_empty()));
     }
 
     #[test]

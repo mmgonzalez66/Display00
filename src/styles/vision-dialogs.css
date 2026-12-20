@@ -120,7 +120,7 @@
 [data-ui="vision"] .tq {
   border-radius: 20px; border: 1px solid transparent;
   background:
-    linear-gradient(127deg, color-mix(in srgb, var(--surface) 97%, transparent) 19%, color-mix(in srgb, var(--surface-2) 92%, transparent) 77%) padding-box,
+    linear-gradient(127deg, var(--surface) 19%, var(--surface-2) 77%) padding-box,
     radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--text) 40%, transparent), color-mix(in srgb, var(--accent) 50%, transparent) 45%, transparent 90%) border-box;
   box-shadow: var(--shadow-lg);
 }

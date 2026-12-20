@@ -687,7 +687,7 @@ fn watch_updates() {
             // Los fallos de red no se registran aquí: ya los anota la consulta de cada hora.
             match update::latest_version_quick() {
                 Ok(v) if probe.found(now, &v, installed.as_deref()) => {
-                    log(&format!("[Display00] publicada la versión {v}"));
+                    log(&format!("publicada la versión {v}"));
                     let outcome = auto_update_once(&mut last_msg, &mut installed);
                     sched.done(wall_now(), outcome);
                 }
@@ -723,13 +723,11 @@ fn auto_update_once(last_msg: &mut Option<String>, installed: &mut Option<String
             if installed.as_deref() == Some(&v) {
                 return CheckOutcome::Ok;
             }
-            log(&format!(
-                "[Display00] nueva versión {v} disponible, instalando…"
-            ));
+            log(&format!("nueva versión {v} disponible, instalando…"));
             *last_msg = None;
             match update::install(&st, false) {
                 Ok(()) => {
-                    log(&format!("[Display00] actualizado a v{v}"));
+                    log(&format!("actualizado a v{v}"));
                     *installed = Some(v);
                     CheckOutcome::Ok
                 }

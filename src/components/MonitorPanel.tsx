@@ -1,5 +1,5 @@
 import { memo, type ReactNode, useId, useMemo, useState } from "react";
-import { hasMode, isValidScale, nearestValidScale, parseCoord, validScales } from "../lib/layout";
+import { enablePatch, hasMode, isValidScale, nearestValidScale, parseCoord, parseModes, validScales } from "../lib/layout";
 import { onRadioKey } from "../lib/keys";
 import { isInternal, logicalSize, type Monitor } from "../lib/types";
 import { LidCard } from "./LidCard";
@@ -27,19 +27,6 @@ const TRANSFORMS = [
   "Volteado 180°",
   "Volteado 270°",
 ];
-
-interface Mode {
-  width: number;
-  height: number;
-  refreshRate: number;
-}
-
-function parseModes(list: string[]): Mode[] {
-  return list.flatMap((s) => {
-    const m = s.match(/^(\d+)x(\d+)@([\d.]+)Hz$/);
-    return m ? [{ width: +m[1], height: +m[2], refreshRate: +m[3] }] : [];
-  });
-}
 
 const resKey = (w: number, h: number) => `${w}x${h}`;
 
@@ -268,7 +255,7 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
         hint={lastActive ? "Es la única pantalla activa: no se puede desactivar." : undefined}
         checked={!m.disabled}
         disabled={lastActive}
-        onChange={(v) => onChange({ disabled: !v })}
+        onChange={(v) => onChange(v ? enablePatch(m) : { disabled: true })}
       />
 
       <fieldset className="panel-body" disabled={m.disabled}>
@@ -283,7 +270,7 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
             >
               {resolutions.map((r) => (
                 <option key={resKey(r.width, r.height)} value={resKey(r.width, r.height)}>
-                  {hasMode(r) ? `${r.width} × ${r.height}` : "Detectando…"}
+                  {hasMode(r) ? `${r.width} × ${r.height}` : m.disabled ? "—" : "Detectando…"}
                   {hasMode(r) && r.width * r.height === maxPixels ? "  (máxima)" : ""}
                 </option>
               ))}
@@ -301,7 +288,7 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
             >
               {rates.map(([k]) => (
                 <option key={k} value={k}>
-                  {detecting ? "Detectando…" : `${k} Hz${k === maxRate ? "  (máxima)" : ""}`}
+                  {detecting ? (m.disabled ? "—" : "Detectando…") : `${k} Hz${k === maxRate ? "  (máxima)" : ""}`}
                 </option>
               ))}
             </select>
@@ -332,7 +319,12 @@ export const MonitorPanel = memo(function MonitorPanel({ monitor: m, original: o
           </div>
           <p className={detecting ? "hint" : exact ? "hint logical" : "warn"}>
             {detecting ? (
-              <>Detectando el modo de la pantalla: en cuanto Hyprland lo dé, podrás elegirlo aquí.</>
+              m.disabled ? (
+                // Desactivada desde el arranque de Hyprland: no tendrá modo hasta que se use.
+                <>Activa «Usar esta pantalla» para elegir su resolución y su frecuencia.</>
+              ) : (
+                <>Detectando el modo de la pantalla: en cuanto Hyprland lo dé, podrás elegirlo aquí.</>
+              )
             ) : exact ? (
               <>
                 Se verá como <strong>{lw}×{lh}</strong>

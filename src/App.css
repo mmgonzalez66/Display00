@@ -538,6 +538,9 @@ fieldset.plain:disabled { opacity: .45; }
   width: max-content; max-width: min(560px, 90vw);
   transition: translate var(--t) var(--ease-out);
 }
+/* Con el panel a la vista, centrados sobre el lienzo como la barra de cambios: un error largo
+   tapaba los campos del panel hasta cerrarlo. */
+.content ~ .toasts { left: calc(50% - var(--panel-w) / 2); max-width: min(560px, calc(100vw - var(--panel-w) - 24px)); }
 .action-bar ~ .toasts { translate: 0 -60px; }
 html.kbd-nav .toasts { transition: none; }
 .toast {
@@ -667,6 +670,7 @@ input.invalid { border-color: var(--danger); }
   .canvas { flex: 1 0 300px; }
   .panel { width: auto; flex: none; overflow-y: visible; border-left: 0; border-top: 1px solid var(--border); }
   .action-bar { transform: translateX(-50%); max-width: calc(100vw - 24px); }
+  .content ~ .toasts { left: 50%; max-width: min(560px, 90vw); }
   .panel { padding-bottom: 84px; } /* que la barra de acciones no tape lo último del panel */
   /* Ni el foco: al llegar con Tab a un campo de abajo (o con zoom al 200 %), se desplaza hasta
      dejarlo por encima de la barra y de los avisos. */

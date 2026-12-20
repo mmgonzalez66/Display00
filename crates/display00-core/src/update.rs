@@ -386,7 +386,9 @@ fn local_prefix_in(
         let kind = std::fs::read_to_string(p.join("share/display00/install-kind"))
             .ok()
             .and_then(|t| marker_kind(&t));
-        (kind == Some(InstallKind::Local) && (exe.starts_with(p) || (p == user && exe == copy)))
+        // El binario en marcha llega con los enlaces resueltos: el prefijo, también.
+        let inside = exe.starts_with(p) || p.canonicalize().is_ok_and(|c| exe.starts_with(c));
+        (kind == Some(InstallKind::Local) && (inside || (p == user && exe == copy)))
             .then(|| p.clone())
     })
 }
@@ -1799,6 +1801,26 @@ mod tests {
             assets: vec![],
         };
         assert_eq!(r.version(), "");
+    }
+
+    /// Regresión: en Fedora Atomic `/usr/local` es un enlace a `/var/usrlocal` (y hay HOME
+    /// enlazados); el binario en marcha llega ya resuelto y no casaba con el prefijo.
+    #[test]
+    fn prefijo_local_tras_un_enlace_simbolico() {
+        let d = std::env::temp_dir().join(format!("d00-prefix-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let real = d.join("var/usrlocal");
+        std::fs::create_dir_all(real.join("share/display00")).unwrap();
+        std::fs::write(real.join("share/display00/install-kind"), "local\n").unwrap();
+        let link = d.join("usr-local");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let exe = real.canonicalize().unwrap().join("bin/display00");
+        let none = PathBuf::from("/nonexistent");
+        assert_eq!(
+            local_prefix_in(std::slice::from_ref(&link), &none, &exe, &none),
+            Some(link.clone())
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
